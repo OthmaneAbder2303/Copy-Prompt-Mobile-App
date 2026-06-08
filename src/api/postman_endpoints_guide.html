@@ -1,0 +1,680 @@
+
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--font-sans); }
+.container { padding: 1rem 0; }
+.search-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 1.5rem; }
+.search-bar input { flex: 1; padding: 8px 12px; border: 0.5px solid var(--color-border-secondary); border-radius: var(--border-radius-md); background: var(--color-background-primary); color: var(--color-text-primary); font-size: 14px; }
+.tag-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 1.5rem; }
+.tag-btn { padding: 4px 12px; border-radius: 20px; border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-secondary); font-size: 12px; cursor: pointer; transition: all 0.15s; }
+.tag-btn.active { background: var(--color-background-secondary); color: var(--color-text-primary); border-color: var(--color-border-primary); font-weight: 500; }
+.endpoint-card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); margin-bottom: 10px; overflow: hidden; }
+.endpoint-header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; user-select: none; }
+.endpoint-header:hover { background: var(--color-background-secondary); }
+.method-badge { font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 4px; min-width: 52px; text-align: center; flex-shrink: 0; }
+.GET    { background: #E1F5EE; color: #0F6E56; }
+.POST   { background: #E6F1FB; color: #185FA5; }
+.PATCH  { background: #FAEEDA; color: #854F0B; }
+.DELETE { background: #FCEBEB; color: #A32D2D; }
+.endpoint-path { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-primary); flex: 1; }
+.endpoint-title { font-size: 13px; color: var(--color-text-secondary); flex: 1; }
+.auth-badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; flex-shrink: 0; }
+.auth-yes { background: #FAECE7; color: #993C1D; }
+.auth-no  { background: #EAF3DE; color: #3B6D11; }
+.chevron { color: var(--color-text-secondary); font-size: 16px; transition: transform 0.2s; flex-shrink: 0; }
+.chevron.open { transform: rotate(180deg); }
+.endpoint-body { border-top: 0.5px solid var(--color-border-tertiary); padding: 16px; display: none; }
+.endpoint-body.open { display: block; }
+.section-label { font-size: 11px; font-weight: 500; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px; margin-top: 14px; }
+.section-label:first-child { margin-top: 0; }
+.url-box { font-family: var(--font-mono); font-size: 12px; background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 8px 12px; color: var(--color-text-primary); word-break: break-all; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.copy-btn { font-size: 11px; padding: 3px 8px; border-radius: 4px; border: 0.5px solid var(--color-border-secondary); background: var(--color-background-primary); color: var(--color-text-secondary); cursor: pointer; flex-shrink: 0; }
+.copy-btn:hover { background: var(--color-background-secondary); }
+.headers-table, .body-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.headers-table th, .body-table th { text-align: left; padding: 6px 10px; background: var(--color-background-secondary); color: var(--color-text-secondary); font-weight: 500; border-bottom: 0.5px solid var(--color-border-tertiary); }
+.headers-table td, .body-table td { padding: 6px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); color: var(--color-text-primary); font-family: var(--font-mono); font-size: 11px; }
+.body-table td.desc { font-family: var(--font-sans); color: var(--color-text-secondary); }
+.required { color: #A32D2D; }
+.optional { color: #3B6D11; }
+.response-row { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.status-badge { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; flex-shrink: 0; min-width: 40px; text-align: center; }
+.s200, .s201, .s204 { background: #EAF3DE; color: #3B6D11; }
+.s401 { background: #FCEBEB; color: #A32D2D; }
+.s404 { background: #FAEEDA; color: #854F0B; }
+.s422 { background: #FAEEDA; color: #854F0B; }
+.s429 { background: #FAECE7; color: #993C1D; }
+.s403 { background: #FAEEDA; color: #854F0B; }
+.response-desc { font-size: 12px; color: var(--color-text-secondary); }
+.count { font-size: 12px; color: var(--color-text-secondary); margin-left: auto; }
+.note-box { background: var(--color-background-secondary); border-left: 2px solid #185FA5; border-radius: 0 var(--border-radius-md) var(--border-radius-md) 0; padding: 8px 12px; font-size: 12px; color: var(--color-text-secondary); margin-top: 8px; }
+</style>
+
+<div class="container">
+  <h2 class="sr-only">Guide des endpoints Postman — Copy&Prompt API</h2>
+
+  <div class="search-bar">
+    <i class="ti ti-search" style="color: var(--color-text-secondary); font-size:16px;" aria-hidden="true"></i>
+    <input type="text" id="search" placeholder="Rechercher un endpoint..." oninput="filterAll()">
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="tag-filters" id="tags">
+    <button class="tag-btn active" onclick="filterTag(this,'all')">Tous</button>
+    <button class="tag-btn" onclick="filterTag(this,'GET')">GET</button>
+    <button class="tag-btn" onclick="filterTag(this,'POST')">POST</button>
+    <button class="tag-btn" onclick="filterTag(this,'PATCH')">PATCH</button>
+    <button class="tag-btn" onclick="filterTag(this,'DELETE')">DELETE</button>
+    <button class="tag-btn" onclick="filterTag(this,'auth')">🔒 Auth requise</button>
+    <button class="tag-btn" onclick="filterTag(this,'noauth')">🌐 Sans auth</button>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+const BASE = 'https://www.copyandprompt.com/api';
+
+const HEADERS_AUTH = [
+  { key: 'Cookie', val: 'copyprompt-session=...; XSRF-TOKEN=...', note: 'Session Sanctum (depuis DevTools)' },
+  { key: 'X-XSRF-TOKEN', val: 'eyJpdiI6...', note: 'Valeur décodée du cookie XSRF-TOKEN' },
+  { key: 'Accept', val: 'application/json', note: 'Obligatoire' },
+  { key: 'Content-Type', val: 'application/json', note: 'Pour POST/PATCH' },
+];
+const HEADERS_NOAUTH = [
+  { key: 'Accept', val: 'application/json', note: 'Obligatoire' },
+  { key: 'Content-Type', val: 'application/json', note: 'Pour POST' },
+];
+
+const endpoints = [
+  {
+    method:'POST', path:'/prompts/guest-improve', title:'Améliorer un prompt (sans compte)',
+    auth:false, tag:'GuestPromptImprove',
+    headers: HEADERS_NOAUTH,
+    body: [
+      { field:'prompt', type:'string', req:true, desc:'Texte à améliorer (8–1500 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ d: "prompt amélioré" }' },
+      { status:'422', desc:'Validation error' }
+    ],
+    note:'Seul endpoint sans authentification. Tester en premier pour valider la connexion.'
+  },
+  {
+    method:'POST', path:'/prompts/improve', title:'Améliorer un prompt (connecté)',
+    auth:true, tag:'PromptImprove',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'prompt', type:'string', req:true, desc:'Texte à améliorer (5–3000 chars)' },
+      { field:'category', type:'string', req:true, desc:'Ex: GENERAL_CHAT, CODE_GENERATION...' },
+      { field:'context_id', type:'uuid|null', req:false, desc:'ID de contexte à appliquer' }
+    ],
+    responses:[
+      { status:'200', desc:'{ detectedLanguage, improvedPrompt, optimized_prompt, changes[] }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' },
+      { status:'429', desc:'Rate limit atteint' }
+    ],
+    note:'category obligatoire — utiliser une des valeurs de l\'enum (GENERAL_CHAT, IMAGE_GENERATION, CODE_GENERATION...).'
+  },
+  {
+    method:'POST', path:'/prompts/highlight', title:'Analyser les parties d\'un prompt',
+    auth:true, tag:'PromptHighlight',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'prompt', type:'string', req:true, desc:'Prompt à analyser (5–10000 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ highlights[], legend[] }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'POST', path:'/prompts/generate-meta', title:'Générer titre + description',
+    auth:true, tag:'PromptMeta',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'prompt', type:'string', req:true, desc:'Contenu du prompt (max 5000 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ title, description }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'POST', path:'/prompts/generate-tags', title:'Générer des tags',
+    auth:true, tag:'PromptMeta',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'prompt', type:'string', req:true, desc:'Contenu du prompt (max 5000 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ tags: string[] }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'POST', path:'/prompts/publish', title:'Publier un nouveau prompt',
+    auth:true, tag:'PromptPublish',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'title', type:'string', req:true, desc:'Titre (max 100 chars)' },
+      { field:'content', type:'string', req:true, desc:'Contenu (10–10000 chars)' },
+      { field:'description', type:'string|null', req:false, desc:'Description (max 500 chars)' },
+      { field:'category', type:'enum|null', req:false, desc:'GENERAL_CHAT | IMAGE_GENERATION | CODE_GENERATION | ...' },
+      { field:'is_public', type:'boolean', req:false, desc:'Visible publiquement' },
+      { field:'is_published', type:'boolean', req:false, desc:'Publié immédiatement' },
+      { field:'tags', type:'string[]|null', req:false, desc:'Max 8 tags, 30 chars chacun' },
+      { field:'original_content', type:'string|null', req:false, desc:'Contenu original avant amélioration' }
+    ],
+    responses:[
+      { status:'201', desc:'CommunityPrompt complet' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' },
+      { status:'429', desc:'Limite journalière de publication atteinte' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/prompts/{id}/publish', title:'Mettre à jour un prompt publié',
+    auth:true, tag:'PromptPublish',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt à modifier' }],
+    body: [
+      { field:'title', type:'string', req:true, desc:'Nouveau titre (max 100 chars)' },
+      { field:'description', type:'string|null', req:false, desc:'Nouvelle description (max 500 chars)' },
+      { field:'tags', type:'string[]|null', req:false, desc:'Max 8 tags, 20 chars chacun' }
+    ],
+    responses:[
+      { status:'200', desc:'string (confirmation)' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Prompt introuvable' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/prompts/{id}/unpublish', title:'Dépublier un prompt',
+    auth:true, tag:'PromptInteraction',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Prompt introuvable' }
+    ]
+  },
+  {
+    method:'POST', path:'/prompts/{id}/copy', title:'Copier un prompt (incrémenter compteur)',
+    auth:false, tag:'PromptInteraction',
+    headers: HEADERS_NOAUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ success, copies_count }' },
+      { status:'404', desc:'Prompt introuvable' }
+    ],
+    note:'Seul endpoint sans auth obligatoire pour les interactions prompt.'
+  },
+  {
+    method:'POST', path:'/prompts/{id}/rate', title:'Noter un prompt (1 à 5)',
+    auth:true, tag:'PromptInteraction',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [
+      { field:'rating', type:'integer', req:true, desc:'Note entre 1 et 5' }
+    ],
+    responses:[
+      { status:'200', desc:'{ success, average_rating, ratings_count }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Prompt introuvable' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/prompts/{id}/folder', title:'Assigner un dossier à un prompt',
+    auth:true, tag:'PromptInteraction',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [
+      { field:'folder_id', type:'uuid|null', req:false, desc:'UUID du dossier, ou null pour retirer' }
+    ],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Prompt introuvable' }
+    ]
+  },
+  {
+    method:'GET', path:'/prompts/{id}/report/check', title:'Vérifier si déjà signalé',
+    auth:true, tag:'PromptReport',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [],
+    responses:[
+      { status:'204', desc:'Pas encore signalé (No Content)' },
+      { status:'422', desc:'"You have already reported this prompt."' },
+      { status:'401', desc:'Non authentifié' }
+    ],
+    note:'Réponse 204 = succès sans body. Réponse 422 = déjà signalé.'
+  },
+  {
+    method:'POST', path:'/prompts/{id}/report', title:'Signaler un prompt',
+    auth:true, tag:'PromptReport',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [
+      { field:'reason', type:'enum', req:true, desc:'INAPPROPRIATE | SPAM | COPYRIGHT | MISLEADING | OTHER' },
+      { field:'additional_info', type:'string|null', req:false, desc:'Détails supplémentaires (max 500 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Prompt introuvable' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'POST', path:'/prompts/{id}/comments', title:'Ajouter un commentaire',
+    auth:true, tag:'Comment',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du prompt' }],
+    body: [
+      { field:'content', type:'string', req:true, desc:'Commentaire (3–1000 chars)' }
+    ],
+    responses:[
+      { status:'201', desc:'Objet PromptComment complet avec author' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Prompt introuvable' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'DELETE', path:'/prompts/history/{id}', title:'Supprimer un item d\'historique',
+    auth:true, tag:'PromptHistory',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'Integer (pas UUID)' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ id }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Item introuvable' }
+    ],
+    note:'L\'ID est un integer, pas un UUID. Utiliser la valeur numérique directement.'
+  },
+  {
+    method:'DELETE', path:'/prompts/history?ids[]=1&ids[]=2', title:'Suppression en masse de l\'historique',
+    auth:true, tag:'PromptHistory',
+    headers: HEADERS_AUTH,
+    params: [{ key:'ids[]', desc:'Array d\'integers en query params' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ deleted: {} }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ],
+    note:'Dans Postman : onglet Params → ajouter plusieurs lignes ids[] avec les valeurs integer.'
+  },
+  {
+    method:'GET', path:'/contexts', title:'Lister tous les contextes',
+    auth:true, tag:'Context',
+    headers: HEADERS_AUTH,
+    body: [],
+    responses:[
+      { status:'200', desc:'Context[] — tableau de contextes' },
+      { status:'401', desc:'Non authentifié' }
+    ]
+  },
+  {
+    method:'POST', path:'/contexts', title:'Créer un contexte',
+    auth:true, tag:'Context',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'title', type:'string', req:true, desc:'Titre (max 150 chars)' },
+      { field:'content', type:'string', req:true, desc:'Contenu (max 5000 chars)' },
+      { field:'description', type:'string|null', req:false, desc:'Description (max 300 chars)' },
+      { field:'category', type:'string|null', req:false, desc:'Catégorie libre (max 50 chars)' }
+    ],
+    responses:[
+      { status:'201', desc:'Context créé' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/contexts/{id}', title:'Modifier un contexte',
+    auth:true, tag:'Context',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du contexte' }],
+    body: [
+      { field:'title', type:'string', req:true, desc:'Nouveau titre (max 150 chars)' },
+      { field:'content', type:'string', req:true, desc:'Nouveau contenu (max 5000 chars)' },
+      { field:'description', type:'string|null', req:false, desc:'Nouvelle description (max 300 chars)' },
+      { field:'category', type:'string|null', req:false, desc:'Nouvelle catégorie (max 50 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'Context mis à jour' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Contexte introuvable' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'DELETE', path:'/contexts/{id}', title:'Supprimer un contexte',
+    auth:true, tag:'Context',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du contexte' }],
+    body: [],
+    responses:[
+      { status:'204', desc:'Supprimé (No Content)' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Contexte introuvable' }
+    ]
+  },
+  {
+    method:'GET', path:'/library/folders', title:'Lister tous les dossiers',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    body: [],
+    responses:[
+      { status:'200', desc:'PromptFolder[] avec prompts_count' },
+      { status:'401', desc:'Non authentifié' }
+    ]
+  },
+  {
+    method:'POST', path:'/library/folders', title:'Créer un dossier',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'name', type:'string', req:true, desc:'Nom du dossier (max 100 chars)' },
+      { field:'color', type:'string|null', req:false, desc:'Couleur hex format #RRGGBB ex: #FF5733' }
+    ],
+    responses:[
+      { status:'201', desc:'PromptFolder créé' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/library/folders/{id}', title:'Renommer / recolorer un dossier',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du dossier' }],
+    body: [
+      { field:'name', type:'string', req:true, desc:'Nouveau nom (max 100 chars)' },
+      { field:'color', type:'string|null', req:false, desc:'Nouvelle couleur #RRGGBB ou null' }
+    ],
+    responses:[
+      { status:'200', desc:'{ id, name, color }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Dossier introuvable' }
+    ]
+  },
+  {
+    method:'DELETE', path:'/library/folders/{id}', title:'Supprimer un dossier',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du dossier' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Dossier introuvable' }
+    ],
+    note:'Supprime aussi tous les prompts sauvegardés dans ce dossier.'
+  },
+  {
+    method:'GET', path:'/library/folders/{id}/prompts', title:'Prompts sauvegardés dans un dossier',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du dossier' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'SavedPrompt[]' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Dossier introuvable' }
+    ]
+  },
+  {
+    method:'GET', path:'/library/folders/{id}/created', title:'Prompts créés dans un dossier',
+    auth:true, tag:'PromptFolder',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du dossier' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'string[] (IDs des prompts)' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Dossier introuvable' }
+    ]
+  },
+  {
+    method:'GET', path:'/library/saved', title:'Lister les prompts sauvegardés',
+    auth:true, tag:'SavedPrompt',
+    headers: HEADERS_AUTH,
+    params: [{ key:'folder_id', desc:'(query, optionnel) Filtrer par dossier UUID' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'SavedPrompt[]' },
+      { status:'401', desc:'Non authentifié' }
+    ],
+    note:'Dans Postman : onglet Params → ajouter folder_id en query param si besoin.'
+  },
+  {
+    method:'POST', path:'/library/saved', title:'Sauvegarder un prompt public',
+    auth:true, tag:'SavedPrompt',
+    headers: HEADERS_AUTH,
+    body: [
+      { field:'prompt_id', type:'uuid', req:true, desc:'UUID du prompt à sauvegarder' },
+      { field:'folder_id', type:'uuid|null', req:false, desc:'UUID du dossier de destination' }
+    ],
+    responses:[
+      { status:'200', desc:'string (confirmation)' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'422', desc:'Validation error' }
+    ]
+  },
+  {
+    method:'PATCH', path:'/library/saved/{id}/move', title:'Déplacer un prompt sauvegardé',
+    auth:true, tag:'SavedPrompt',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du saved prompt' }],
+    body: [
+      { field:'folder_id', type:'uuid|null', req:false, desc:'UUID du nouveau dossier, ou null pour retirer du dossier' }
+    ],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Saved prompt introuvable' }
+    ]
+  },
+  {
+    method:'DELETE', path:'/library/saved/{id}', title:'Retirer un prompt de la bibliothèque',
+    auth:true, tag:'SavedPrompt',
+    headers: HEADERS_AUTH,
+    params: [{ key:'id', desc:'UUID du saved prompt' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'403', desc:'Non autorisé' },
+      { status:'404', desc:'Saved prompt introuvable' }
+    ]
+  },
+  {
+    method:'GET', path:'/library/created', title:'Lister les prompts créés par l\'utilisateur',
+    auth:true, tag:'CreatedPrompt',
+    headers: HEADERS_AUTH,
+    params: [{ key:'folder_id', desc:'(query, optionnel) UUID du dossier, chaîne vide = sans dossier' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'string[] (IDs)' },
+      { status:'401', desc:'Non authentifié' }
+    ],
+    note:'Passer folder_id="" (chaîne vide) pour obtenir les prompts sans dossier assigné.'
+  },
+  {
+    method:'POST', path:'/creators/{userId}/follow', title:'Suivre un créateur',
+    auth:true, tag:'Follow',
+    headers: HEADERS_AUTH,
+    params: [{ key:'userId', desc:'Integer (pas UUID) — ID numérique de l\'utilisateur' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ is_following, followers_count }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Utilisateur introuvable' },
+      { status:'422', desc:'"You cannot follow yourself."' }
+    ]
+  },
+  {
+    method:'DELETE', path:'/creators/{userId}/follow', title:'Ne plus suivre un créateur',
+    auth:true, tag:'Follow',
+    headers: HEADERS_AUTH,
+    params: [{ key:'userId', desc:'Integer — ID numérique de l\'utilisateur' }],
+    body: [],
+    responses:[
+      { status:'200', desc:'{ is_following: false, followers_count }' },
+      { status:'401', desc:'Non authentifié' },
+      { status:'404', desc:'Utilisateur introuvable' }
+    ]
+  },
+  {
+    method:'POST', path:'/contact', title:'Envoyer un message de contact',
+    auth:false, tag:'Contact',
+    headers: HEADERS_NOAUTH,
+    body: [
+      { field:'name', type:'string', req:true, desc:'Nom (max 100 chars)' },
+      { field:'email', type:'string', req:true, desc:'Email valide (max 255 chars)' },
+      { field:'subject', type:'string', req:true, desc:'Sujet (max 200 chars)' },
+      { field:'message', type:'string', req:true, desc:'Message (20–5000 chars)' }
+    ],
+    responses:[
+      { status:'200', desc:'{ success: true }' },
+      { status:'422', desc:'Validation error' }
+    ]
+  }
+];
+
+let activeMethod = 'all';
+let activeAuth = 'all';
+
+function filterTag(btn, val) {
+  document.querySelectorAll('.tag-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if(['GET','POST','PATCH','DELETE'].includes(val)) { activeMethod = val; activeAuth = 'all'; }
+  else if(val === 'auth') { activeAuth = 'yes'; activeMethod = 'all'; }
+  else if(val === 'noauth') { activeAuth = 'no'; activeMethod = 'all'; }
+  else { activeMethod = 'all'; activeAuth = 'all'; }
+  filterAll();
+}
+
+function filterAll() {
+  const q = document.getElementById('search').value.toLowerCase();
+  const cards = document.querySelectorAll('.endpoint-card');
+  let visible = 0;
+  cards.forEach((card, i) => {
+    const ep = endpoints[i];
+    const matchQ = !q || ep.path.toLowerCase().includes(q) || ep.title.toLowerCase().includes(q) || ep.tag.toLowerCase().includes(q);
+    const matchM = activeMethod === 'all' || ep.method === activeMethod;
+    const matchA = activeAuth === 'all' || (activeAuth === 'yes' && ep.auth) || (activeAuth === 'no' && !ep.auth);
+    const show = matchQ && matchM && matchA;
+    card.style.display = show ? '' : 'none';
+    if(show) visible++;
+  });
+  document.getElementById('count').textContent = visible + ' endpoint' + (visible > 1 ? 's' : '');
+}
+
+function toggle(id) {
+  const body = document.getElementById('body-' + id);
+  const chev = document.getElementById('chev-' + id);
+  body.classList.toggle('open');
+  chev.classList.toggle('open');
+}
+
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = 'Copié ✓';
+    setTimeout(() => btn.textContent = orig, 1500);
+  });
+}
+
+function render() {
+  const list = document.getElementById('list');
+  list.innerHTML = endpoints.map((ep, i) => {
+    const fullUrl = BASE + ep.path;
+    const hasParams = ep.params && ep.params.length > 0;
+    const hasBody = ep.body && ep.body.length > 0;
+
+    const headersRows = ep.headers.map(h =>
+      `<tr><td>${h.key}</td><td>${h.val}</td><td class="desc">${h.note}</td></tr>`
+    ).join('');
+
+    const paramsRows = hasParams ? ep.params.map(p =>
+      `<tr><td>${p.key}</td><td class="desc">${p.desc}</td></tr>`
+    ).join('') : '';
+
+    const bodyRows = hasBody ? ep.body.map(f =>
+      `<tr><td>${f.field}</td><td>${f.type}</td><td class="${f.req ? 'required' : 'optional'}">${f.req ? 'Requis' : 'Optionnel'}</td><td class="desc">${f.desc}</td></tr>`
+    ).join('') : '';
+
+    const responseRows = ep.responses.map(r =>
+      `<div class="response-row"><span class="status-badge s${r.status}">${r.status}</span><span class="response-desc">${r.desc}</span></div>`
+    ).join('');
+
+    return `
+<div class="endpoint-card" data-index="${i}">
+  <div class="endpoint-header" onclick="toggle(${i})">
+    <span class="method-badge ${ep.method}">${ep.method}</span>
+    <span class="endpoint-path">${ep.path.replace(/\{[^}]+\}/g, m => '<span style="color:#185FA5">'+m+'</span>')}</span>
+    <span class="endpoint-title">${ep.title}</span>
+    <span class="auth-badge ${ep.auth ? 'auth-yes' : 'auth-no'}">${ep.auth ? '🔒 Auth' : '🌐 Public'}</span>
+    <i class="ti ti-chevron-down chevron" id="chev-${i}" aria-hidden="true"></i>
+  </div>
+  <div class="endpoint-body" id="body-${i}">
+    <div class="section-label">URL Postman</div>
+    <div class="url-box">
+      <span>${fullUrl}</span>
+      <button class="copy-btn" onclick="copyText('${fullUrl}', this)">Copier</button>
+    </div>
+
+    ${hasParams ? `
+    <div class="section-label">Paramètres de chemin / query</div>
+    <table class="body-table">
+      <tr><th>Paramètre</th><th colspan="2">Description</th></tr>
+      ${paramsRows}
+    </table>` : ''}
+
+    <div class="section-label">Headers (onglet Headers dans Postman)</div>
+    <table class="headers-table">
+      <tr><th>Key</th><th>Value</th><th>Note</th></tr>
+      ${headersRows}
+    </table>
+
+    ${hasBody ? `
+    <div class="section-label">Body JSON (onglet Body → raw → JSON)</div>
+    <table class="body-table">
+      <tr><th>Champ</th><th>Type</th><th>Requis</th><th>Description</th></tr>
+      ${bodyRows}
+    </table>` : (ep.method !== 'GET' && ep.method !== 'DELETE' ? `<div class="section-label">Body</div><div style="font-size:12px;color:var(--color-text-secondary)">Aucun body requis</div>` : '')}
+
+    <div class="section-label">Réponses attendues</div>
+    ${responseRows}
+
+    ${ep.note ? `<div class="note-box"><i class="ti ti-info-circle" aria-hidden="true" style="margin-right:6px"></i>${ep.note}</div>` : ''}
+  </div>
+</div>`;
+  }).join('');
+  filterAll();
+}
+
+render();
+</script>
