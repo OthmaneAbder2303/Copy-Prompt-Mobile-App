@@ -84,24 +84,28 @@ export interface AuthResponse {
 export type PromptCategory = 'GENERAL_CHAT' | 'IMAGE_GENERATION' | 'CODE_GENERATION' | string;
 export type ReportReason = 'INAPPROPRIATE' | 'SPAM' | 'COPYRIGHT' | 'MISLEADING' | 'OTHER';
 
-export interface PromptHighlightItem {
-  start: number;
-  end: number;
-  type: string;
-  text: string;
-}
-
-export interface PromptHighlightLegend {
-  type: string;
-  label: string;
-  color: string;
-}
 
 export interface PromptImproveResponse {
   detectedLanguage: string;
   improvedPrompt: string;
   optimized_prompt: string;
   changes: string[];
+}
+
+// Interfaces pour mapper la spécification de l'endpoint /prompts/highlight
+export interface HighlightItem {
+  type: string;
+  substring: string;
+  explanation: string;
+  original: string;
+  improved: string;
+}
+
+export interface LegendItem {
+  type: string;
+  label: string;
+  description: string;
+  color: string;
 }
 
 export interface Persona {

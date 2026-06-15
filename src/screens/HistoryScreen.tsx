@@ -5,10 +5,12 @@ import { useTheme } from '../context/ThemeContext'; // Import du hook de thème
 import { Ionicons } from '@expo/vector-icons';
 import { PromptHistory } from '../types'; 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 
 export default function HistoryScreen() {
   const { favorites, loading, error, fetchFavorites, removeFavorite } = useFavorites();
   const { theme, isDarkMode } = useTheme(); // Consommation du thème global
+  const { t } = useTranslation();
   const [refreshing, setRefreshing] = React.useState(false);
 
   const insets = useSafeAreaInsets();
@@ -57,7 +59,7 @@ export default function HistoryScreen() {
 
       {/* En-tête */}
       <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <Text style={[styles.title, { color: theme.text }]}>Historique & Favoris</Text>
+        <Text style={[styles.title, { color: theme.text }]}>{t('history.title')}</Text>
         <TouchableOpacity 
           onPress={handleRefresh} 
           style={[styles.refreshButton, { backgroundColor: theme.card, borderColor: theme.border }]}
@@ -119,9 +121,9 @@ export default function HistoryScreen() {
         // État vide adapté au thème
         <View style={[styles.emptyContainer, { paddingBottom: insets.bottom + 80 }]}>
           <Ionicons name="bookmark-outline" size={64} color={isDarkMode ? '#3A3A3C' : '#D1D1D6'} />
-          <Text style={[styles.emptyText, { color: theme.text }]}>Aucun favori pour le moment</Text>
+          <Text style={[styles.emptyText, { color: theme.text }]}>{t('history.emptyTitle')}</Text>
           <Text style={[styles.emptySubtext, { color: theme.subtext }]}>
-            Retrouvez ici vos invites et optimisations préférées.
+            {t('history.emptySubtitle')}
           </Text>
         </View>
       )}

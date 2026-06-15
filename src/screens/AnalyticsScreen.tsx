@@ -11,12 +11,14 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
 
 const { width } = Dimensions.get('window');
 
 export default function AnalyticsScreen({ navigation }: { navigation: any }) {
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<'semaine' | 'mois'>('semaine');
 
   // Données de l'utilisateur (Ticket EF-100)
@@ -26,7 +28,7 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
     topLLM: "GPT-4o",
     topPersona: "Expert Copywriter",
     evolutionWeek: [3, 5, 2, 7, 4, 6, 1],
-    daysLabel: ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
+    daysLabel: t('analytics.days', { returnObjects: true }) as string[],
     personasDistribution: [
       { name: "Expert Copywriter", count: 48, percentage: 42 },
       { name: "Tech Recruiter", count: 32, percentage: 28 },
@@ -54,7 +56,7 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
         </View>
         <View style={styles.headerCenter}>
           <Text style={[styles.mainTitle, { color: theme.text }]} numberOfLines={1}>
-            Statistiques d'usage
+            {t('analytics.title')}
           </Text>
         </View>
         <View style={styles.headerRight} />
@@ -73,13 +75,13 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
             style={[styles.tabButton, activeTab === 'semaine' && { backgroundColor: theme.primary }]}
             onPress={() => setActiveTab('semaine')}
           >
-            <Text style={[styles.tabText, { color: activeTab === 'semaine' ? '#FFF' : theme.subtext }]}>Cette semaine</Text>
+            <Text style={[styles.tabText, { color: activeTab === 'semaine' ? '#FFF' : theme.subtext }]}>{t('analytics.week')}</Text>
           </TouchableOpacity>
           <TouchableOpacity 
             style={[styles.tabButton, activeTab === 'mois' && { backgroundColor: theme.primary }]}
             onPress={() => setActiveTab('mois')}
           >
-            <Text style={[styles.tabText, { color: activeTab === 'mois' ? '#FFF' : theme.subtext }]}>Ce mois-ci</Text>
+            <Text style={[styles.tabText, { color: activeTab === 'mois' ? '#FFF' : theme.subtext }]}>{t('analytics.month')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -87,32 +89,32 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
         <View style={styles.kpiGrid}>
           <View style={[styles.kpiCard, { backgroundColor: theme.card }]}>
             <View style={styles.kpiHeader}>
-              <Text style={[styles.kpiLabel, { color: theme.subtext }]}>Améliorations</Text>
+              <Text style={[styles.kpiLabel, { color: theme.subtext }]}>{t('analytics.enhancements')}</Text>
               <Ionicons name="flash-outline" size={18} color={theme.primary} />
             </View>
             <Text style={[styles.kpiValue, { color: theme.text }]}>
               {activeTab === 'semaine' ? stats.weeklyEnhancements : stats.monthlyEnhancements}
             </Text>
             <Text style={[styles.kpiSubtext, { color: '#34C759' }]}>
-              <Ionicons name="trending-up" size={12} /> +12% vs prél.
+              <Ionicons name="trending-up" size={12} /> {t('analytics.vsPrevious')}
             </Text>
           </View>
 
           <View style={[styles.kpiCard, { backgroundColor: theme.card }]}>
             <View style={styles.kpiHeader}>
-              <Text style={[styles.kpiLabel, { color: theme.subtext }]}>Modèle favori</Text>
+              <Text style={[styles.kpiLabel, { color: theme.subtext }]}>{t('analytics.favoriteModel')}</Text>
               <Ionicons name="hardware-chip-outline" size={18} color={theme.primary} />
             </View>
             <Text style={[styles.kpiValue, { color: theme.text, fontSize: 17, marginTop: 6 }]} numberOfLines={1}>
               {stats.topLLM}
             </Text>
-            <Text style={[styles.kpiSubtext, { color: theme.subtext }]}>98.4% de succès</Text>
+            <Text style={[styles.kpiSubtext, { color: theme.subtext }]}>{t('analytics.successRate')}</Text>
           </View>
         </View>
 
         {/* Graphique d'évolution Temporelle */}
         <View style={[styles.chartSection, { backgroundColor: theme.card }]}>
-          <Text style={[styles.cardTitle, { color: theme.text }]}>Activité des 7 derniers jours</Text>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>{t('analytics.lastSevenDays')}</Text>
           <View style={styles.chartContainer}>
             {stats.evolutionWeek.map((val, idx) => {
               const barHeight = maxEvolutionValue > 0 ? (val / maxEvolutionValue) * 90 : 4;
@@ -134,7 +136,7 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
         {/* Classement et répartition des Personas */}
         <View style={[styles.personasSection, { backgroundColor: theme.card }]}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>Personas les plus utilisés</Text>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{t('analytics.topPersonas')}</Text>
             <Ionicons name="person-circle-outline" size={20} color={theme.subtext} />
           </View>
 
@@ -142,7 +144,7 @@ export default function AnalyticsScreen({ navigation }: { navigation: any }) {
             <View key={index} style={styles.personaRow}>
               <View style={styles.personaInfo}>
                 <Text style={[styles.personaName, { color: theme.text }]}>{item.name}</Text>
-                <Text style={[styles.personaCount, { color: theme.subtext }]}>{item.count} util.</Text>
+                <Text style={[styles.personaCount, { color: theme.subtext }]}>{t('analytics.uses', { count: item.count })}</Text>
               </View>
               <View style={[styles.progressBg, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#E5E5EA' }]}>
                 <View style={[styles.progressFill, { backgroundColor: theme.primary, width: `${item.percentage}%` }]} />

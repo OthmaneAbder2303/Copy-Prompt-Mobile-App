@@ -3,6 +3,7 @@ import { StyleSheet, Text, View, TouchableOpacity, Platform, Linking, ScrollView
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 
 export default function OnboardingScreen({ 
   onComplete 
@@ -11,6 +12,7 @@ export default function OnboardingScreen({
 }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
 
   const openSettings = async () => {
     try {
@@ -22,30 +24,10 @@ export default function OnboardingScreen({
 
   const isIOS = Platform.OS === 'ios';
 
-  const iosSteps = [
-    { id: '1', title: "Welcome!", description: "Tap 'Continue' to start setting up your new tool." },
-    { id: '2', title: "Enable the C&P keyboard", description: "Tap the blue button below to open iOS Settings." },
-    { id: '3', title: "Add the keyboard in iOS", description: "In Settings > General > Keyboard > Keyboards > Add New Keyboard, choose 'Copy & Prompt'." },
-    { id: '4', title: "Allow Full Access", description: "Select 'Copy & Prompt' in the list then enable 'Allow Full Access'. Confirm the system popup." },
-    { id: '5', title: "Return to the app", description: "Go back to Copy & Prompt — activation will be detected automatically in the background." },
-    { id: '6', title: "Try the keyboard!", description: "Open your AI interface or target app to try your new keyboard." },
-    { id: '7', title: "Select it in your LLM", description: "Tap the globe icon on your iOS keyboard to switch to Copy & Prompt." },
-    { id: '8', title: "Type your idea", description: "Enter your raw prompt idea. The C&P magic button appears instantly." },
-    { id: '9', title: "Enhance your prompt!", description: "Tap the C&P button to generate an expert-optimized prompt for your model." },
-    { id: '10', title: "Create your account", description: "Sign in with Apple (optional) to save your personas and history." },
-  ];
+  const iosSteps = t('onboarding.iosSteps', { returnObjects: true }) as { title: string; description: string }[];
+  const androidSteps = t('onboarding.androidSteps', { returnObjects: true }) as { title: string; description: string }[];
 
-  const androidSteps = [
-    { id: '1', title: "Enable the C&P keyboard", description: "Tap the activation button to be redirected to your Android system settings." },
-    { id: '2', title: "Add the keyboard in Android", description: "In Languages & input > Virtual keyboard, toggle the switch to enable 'Copy & Prompt'." },
-    { id: '3', title: "Confirm the system alert", description: "Accept the standard warning message to validate the third-party keyboard activation." },
-    { id: '4', title: "Set C&P as default", description: "Choose 'Copy & Prompt' as your primary input method on the device." },
-    { id: '5', title: "Allow overlay", description: "Enable overlay permission so the AI can appear over your browser or app." },
-    { id: '6', title: "Test it on your LLM", description: "Open your favorite AI app — our optimization button will appear." },
-    { id: '7', title: "Enhance your prompt!", description: "Tap the widget. Your raw idea is transformed into a top-tier prompt in under a second." },
-  ];
-
-  const stepsToShow = isIOS ? iosSteps : androidSteps;
+  const stepsToShow = (isIOS ? iosSteps : androidSteps).map((step, index) => ({ id: String(index + 1), ...step }));
 
   return (
     <View style={[
@@ -62,11 +44,9 @@ export default function OnboardingScreen({
         <View style={[styles.iconBadge, { backgroundColor: theme.card }]}>
           <Ionicons name="sparkles" size={30} color={theme.primary} /> 
         </View>
-        <Text style={[styles.title, { color: theme.text }]}>Keyboard Setup</Text>
+        <Text style={[styles.title, { color: theme.text }]}>{t('onboarding.title')}</Text>
         <Text style={[styles.subtitle, { color: theme.subtext }]}>
-          {isIOS 
-            ? "Follow these steps to inject your personas and optimize your requests directly in your favorite LLM interface."
-            : "Enable the input method to transform raw ideas into elite prompts across your AI apps."}
+          {isIOS ? t('onboarding.iosSubtitle') : t('onboarding.androidSubtitle')}
         </Text>
       </View>
 
@@ -103,7 +83,7 @@ export default function OnboardingScreen({
         >
           <Ionicons name="settings-outline" size={18} color="#FFF" style={{ marginRight: 8 }} />
           <Text style={styles.settingsBtnText}>
-            {isIOS ? "Open iOS Settings" : "Open Settings"}
+            {isIOS ? t('onboarding.openIos') : t('onboarding.openSettings')}
           </Text>
         </TouchableOpacity>
 
@@ -113,7 +93,7 @@ export default function OnboardingScreen({
           activeOpacity={0.6}
         >
           <Text style={[styles.skipBtnText, { color: theme.primary }]}> 
-            Done! Go to Studio
+            {t('onboarding.done')}
           </Text>
            <Ionicons name="arrow-forward" size={16} color={theme.primary} style={{ marginLeft: 4 }} /> 
          </TouchableOpacity>

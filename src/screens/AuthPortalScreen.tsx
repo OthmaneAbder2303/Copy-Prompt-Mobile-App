@@ -15,11 +15,13 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext'; // Importation du thème global
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // Importation des zones sécurisées
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 
 export default function AuthPortalScreen() {
   const { login, register, loading, error, clearError, installationConfig } = useAuth();
   const { theme } = useTheme(); // Consommation du thème dynamique
   const insets = useSafeAreaInsets(); // Gestion dynamique des encoches et barres système
+  const { t } = useTranslation();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -30,7 +32,7 @@ export default function AuthPortalScreen() {
 
   const handleLogin = async () => {
     if (!email || !password) {
-      Alert.alert('Erreur', 'Veuillez remplir tous les champs');
+      Alert.alert(t('auth.requiredTitle'), t('auth.requiredMessage'));
       return;
     }
 
@@ -44,13 +46,13 @@ export default function AuthPortalScreen() {
 
   const handleRegister = async () => {
     if (!email || !password || !firstName || !lastName) {
-      Alert.alert('Erreur', 'Veuillez remplir tous les champs');
+      Alert.alert(t('auth.requiredTitle'), t('auth.requiredMessage'));
       return;
     }
 
     // Validation locale de sécurité pour éviter de taper inutilement sur le serveur
     if (password.length < 12) {
-      Alert.alert('Mot de passe trop court', 'Le mot de passe doit faire au moins 12 caractères.');
+      Alert.alert(t('auth.shortPasswordTitle'), t('auth.shortPasswordMessage'));
       return;
     }
 
@@ -88,7 +90,7 @@ export default function AuthPortalScreen() {
             </View>
             <Text style={[styles.appName, { color: theme.text }]}>CP Mobile</Text>
             <Text style={[styles.tagline, { color: theme.subtext }]}>
-              Le meilleure de l’IA, en 1 clic.
+              {t('auth.tagline')}
             </Text>
           </View>
 
@@ -99,7 +101,7 @@ export default function AuthPortalScreen() {
               onPress={() => setMode('login')}
             >
               <Text style={[styles.tabText, mode === 'login' && styles.tabTextActive, mode !== 'login' && { color: theme.subtext }]}>
-                Connexion
+                {t('auth.loginTab')}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -107,7 +109,7 @@ export default function AuthPortalScreen() {
               onPress={() => setMode('register')}
             >
               <Text style={[styles.tabText, mode === 'register' && styles.tabTextActive, mode !== 'register' && { color: theme.subtext }]}>
-                Inscription
+                {t('auth.registerTab')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -126,7 +128,7 @@ export default function AuthPortalScreen() {
             {mode === 'register' && (
               <>
                 <View style={styles.inputGroup}>
-                  <Text style={[styles.label, { color: theme.text }]}>Prénom</Text>
+                  <Text style={[styles.label, { color: theme.text }]}>{t('auth.firstName')}</Text>
                   <TextInput
                     style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                     placeholder="John"
@@ -138,7 +140,7 @@ export default function AuthPortalScreen() {
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={[styles.label, { color: theme.text }]}>Nom</Text>
+                  <Text style={[styles.label, { color: theme.text }]}>{t('auth.lastName')}</Text>
                   <TextInput
                     style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                     placeholder="Doe"
@@ -153,7 +155,7 @@ export default function AuthPortalScreen() {
 
             {/* Email */}
             <View style={styles.inputGroup}>
-              <Text style={[styles.label, { color: theme.text }]}>Email</Text>
+              <Text style={[styles.label, { color: theme.text }]}>{t('auth.email')}</Text>
               <TextInput
                 style={[styles.input, { backgroundColor: theme.card, borderColor: theme.border, color: theme.text }]}
                 placeholder="example@email.com"
@@ -168,11 +170,11 @@ export default function AuthPortalScreen() {
 
             {/* Mot de passe */}
             <View style={styles.inputGroup}>
-              <Text style={[styles.label, { color: theme.text }]}>Mot de passe</Text>
+              <Text style={[styles.label, { color: theme.text }]}>{t('auth.password')}</Text>
               <View style={[styles.passwordInput, { backgroundColor: theme.card, borderColor: theme.border }]}>
                 <TextInput
                   style={[styles.passwordField, { color: theme.text }]}
-                  placeholder="Entrez votre mot de passe"
+                  placeholder={t('auth.passwordPlaceholder')}
                   placeholderTextColor={theme.subtext}
                   secureTextEntry={!showPassword}
                   value={password}
@@ -193,9 +195,9 @@ export default function AuthPortalScreen() {
             {mode === 'register' && (
               <View style={styles.termsContainer}>
                 <Text style={[styles.termsText, { color: theme.subtext }]}>
-                  En créant un compte, vous acceptez nos{' '}
-                  <Text style={[styles.termsLink, { color: theme.primary }]}>Conditions d'utilisation</Text> et notre{' '}
-                  <Text style={[styles.termsLink, { color: theme.primary }]}>Politique de confidentialité</Text>.
+                  {t('auth.termsPrefix')}
+                  <Text style={[styles.termsLink, { color: theme.primary }]}>{t('auth.terms')}</Text>{t('auth.privacyPrefix')}
+                  <Text style={[styles.termsLink, { color: theme.primary }]}>{t('auth.privacy')}</Text>.
                 </Text>
               </View>
             )}
@@ -210,7 +212,7 @@ export default function AuthPortalScreen() {
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <Text style={styles.buttonText}>
-                  {mode === 'login' ? 'Se connecter' : 'Créer un compte'}
+                  {mode === 'login' ? t('auth.loginButton') : t('auth.registerButton')}
                 </Text>
               )}
             </TouchableOpacity>
@@ -218,7 +220,7 @@ export default function AuthPortalScreen() {
             {/* Lien récupération mot de passe (Login) */}
             {mode === 'login' && (
               <TouchableOpacity style={styles.forgotPasswordButton}>
-                <Text style={[styles.forgotPasswordText, { color: theme.primary }]}>Mot de passe oublié?</Text>
+                <Text style={[styles.forgotPasswordText, { color: theme.primary }]}>{t('auth.forgotPassword')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -226,7 +228,7 @@ export default function AuthPortalScreen() {
           {/* Divider */}
           <View style={styles.dividerContainer}>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
-            <Text style={[styles.dividerText, { color: theme.subtext }]}>ou</Text>
+            <Text style={[styles.dividerText, { color: theme.subtext }]}>{t('auth.or')}</Text>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
           </View>
 
@@ -245,9 +247,9 @@ export default function AuthPortalScreen() {
           {/* Informations de plateforme */}
           <View style={[styles.footer, { borderTopColor: theme.border }]}>
             <Text style={[styles.footerText, { color: theme.subtext }]}>
-              Plateforme: {installationConfig?.platform === 'ios' ? 'iOS' : installationConfig?.platform === 'android' ? 'Android' : 'Web'}
+              {t('auth.platform')}: {installationConfig?.platform === 'ios' ? 'iOS' : installationConfig?.platform === 'android' ? 'Android' : 'Web'}
             </Text>
-            <Text style={[styles.footerSubtext, { color: theme.subtext, opacity: 0.7 }]}>Version 1.0.0</Text>
+            <Text style={[styles.footerSubtext, { color: theme.subtext, opacity: 0.7 }]}>{t('common.version')}</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

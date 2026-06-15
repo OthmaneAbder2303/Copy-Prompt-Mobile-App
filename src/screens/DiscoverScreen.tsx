@@ -17,10 +17,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../services/ApiService';
 import { CommunityPrompt } from '../types';
+import { useTranslation } from 'react-i18next';
 
 export default function DiscoverScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t, i18n } = useTranslation();
 
   // États pour stocker les prompts typés
   const [prompts, setPrompts] = useState<CommunityPrompt[]>([]);
@@ -33,16 +35,16 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 
   // Liste des catégories conformes aux énumérations attendues par l'API
   const categories = [
-    { id: 'All', label: 'All' },
-    { id: 'GENERAL_CHAT', label: 'General Chat' },
-    { id: 'IMAGE_GENERATION', label: 'Image Generation' },
-    { id: 'VIDEO_GENERATION', label: 'Video Generation' },
-    { id: 'CODE_GENERATION', label: 'Code Generation' },
-    { id: 'REASONING', label: 'Reasoning' },
-    { id: 'DATA_ANALYSIS', label: 'Data Analysis' },
-    { id: 'STRATEGY', label: 'Strategy' },
-    { id: 'ROLEPLAY', label: 'Roleplay' },
-    { id: 'OTHER', label: 'Other' },
+    { id: 'All', labelKey: 'categories.all' },
+    { id: 'GENERAL_CHAT', labelKey: 'categories.general_chat' },
+    { id: 'IMAGE_GENERATION', labelKey: 'categories.image_generation' },
+    { id: 'VIDEO_GENERATION', labelKey: 'categories.video_generation' },
+    { id: 'CODE_GENERATION', labelKey: 'categories.code_generation' },
+    { id: 'REASONING', labelKey: 'categories.reasoning' },
+    { id: 'DATA_ANALYSIS', labelKey: 'categories.data_analysis' },
+    { id: 'STRATEGY', labelKey: 'categories.strategy' },
+    { id: 'ROLEPLAY', labelKey: 'categories.roleplay' },
+    { id: 'OTHER', labelKey: 'categories.other' },
   ];
 
   // Fonction de récupération des données connectée à l'ApiService
@@ -99,9 +101,9 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
       setPrompts(prev => 
         prev.map(p => p.id === item.id ? { ...p, copies: (p.copies || 0) + 1 } : p)
       );
-      Alert.alert('Succès', 'Le prompt a été copié dans votre presse-papier.');
+      Alert.alert(t('common.success'), t('discover.copySuccessClipboard'));
     } catch (error) {
-      Alert.alert('Succès', 'Le prompt a été copié.');
+      Alert.alert(t('common.success'), t('discover.copySuccess'));
     }
   };
 
@@ -109,9 +111,9 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
     try {
       // Sauvegarde dans la bibliothèque globale (folder_id = null)
       await ApiService.savePromptToLibrary(item.id.toString(), null);
-      Alert.alert('Sauvegardé', `"${item.title}" a été ajouté à votre bibliothèque.`);
+      Alert.alert(t('discover.savedTitle'), t('discover.savedMessage', { title: item.title }));
     } catch (error) {
-      Alert.alert('Erreur', 'Impossible d\'ajouter ce prompt pour le moment.');
+      Alert.alert(t('common.error'), t('discover.saveError'));
     }
   };
 
@@ -123,7 +125,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>Explore</Text>
+        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('discover.title')}</Text>
         <View style={{ width: 24 }} />
       </View>
 
@@ -138,23 +140,23 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
           !loading ? (
             <View style={styles.emptyContainer}>
               <Text style={[styles.emptyText, { color: theme.subtext }]}>
-                Aucun prompt trouvé pour ces critères.
+                {t('discover.empty')}
               </Text>
             </View>
           ) : null
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Explore Prompts</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
             <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>
-              Discover the best prompts created by our community. Search, copy, and prompt directly to your favourite AI.
+              {t('discover.subtitle')}
             </Text>
 
             {/* Barre de recherche */}
             <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
               <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
               <TextInput
-                placeholder="Search community prompts..."
+                placeholder={t('discover.search')}
                 placeholderTextColor={theme.subtext}
                 style={[styles.searchInput, { color: theme.text }]}
                 value={searchQuery}
@@ -169,7 +171,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               )}
             </View>
 
-            <Text style={[styles.filterLabel, { color: theme.text }]}>Filters</Text>
+            <Text style={[styles.filterLabel, { color: theme.text }]}>{t('discover.filters')}</Text>
             
             {/* Filtres de catégories défilants */}
             <FlatList
@@ -192,7 +194,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                     ]}
                   >
                     <Text style={[styles.categoryChipText, { color: isSelected ? '#FFF' : theme.text }]}>
-                      {item.label}
+                      {t(item.labelKey)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -200,8 +202,8 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
             />
 
             <View style={styles.metaInfoRow}>
-              <Text style={[styles.countIndicator, { color: theme.subtext }]}>{prompts.length} prompts</Text>
-              <Text style={[styles.sortIndicator, { color: theme.subtext }]}>Sorted by: <Text style={{ fontWeight: '600', color: theme.text }}>Newest</Text></Text>
+              <Text style={[styles.countIndicator, { color: theme.subtext }]}>{prompts.length} {t('common.prompts')}</Text>
+              <Text style={[styles.sortIndicator, { color: theme.subtext }]}>{t('discover.sortedBy')} <Text style={{ fontWeight: '600', color: theme.text }}>{t('discover.newest')}</Text></Text>
             </View>
 
             {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />}
@@ -217,11 +219,11 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               <View style={styles.metaRow}>
                 <View style={styles.authorBadge}>
                   <Text style={[styles.authorName, { color: theme.text }]}>
-                    {item.user?.name || item.author || 'Anonyme'}
+                    {item.user?.name || item.author || t('common.anonymous')}
                   </Text>
                 </View>
                 <Text style={[styles.dateText, { color: theme.subtext }]}>
-                  {item.created_at ? new Date(item.created_at).toLocaleDateString('fr-FR') : ''}
+                  {item.created_at ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US') : ''}
                 </Text>
               </View>
 
@@ -252,7 +254,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 </View>
                 <View style={styles.statItem}>
                   <Text style={[styles.statValue, { color: theme.text }]}>
-                    {item.copies || 0} <Text style={{ color: theme.subtext, fontWeight: '400' }}>copy</Text>
+                    {item.copies || 0} <Text style={{ color: theme.subtext, fontWeight: '400' }}>{t('discover.copySingular')}</Text>
                   </Text>
                 </View>
               </View>
@@ -261,12 +263,12 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               <View style={[styles.actionRow, { borderTopColor: theme.border }]}> 
                 <TouchableOpacity onPress={() => handleCopy(item)} style={styles.actionButton}>
                   <Ionicons name="copy-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>Copy</Text>
+                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
                 </TouchableOpacity>
                 <View style={[styles.divider, { backgroundColor: theme.border }]} />
                 <TouchableOpacity onPress={() => handleSave(item)} style={styles.actionButton}>
                   <Ionicons name="bookmark-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>Save</Text>
+                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
                 </TouchableOpacity>
                 <View style={[styles.divider, { backgroundColor: theme.border }]} />
                 <TouchableOpacity onPress={async () => {
@@ -278,7 +280,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                   } catch (e) {}
                 }} style={styles.actionButton}>
                   <Ionicons name="share-social-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>Partager</Text>
+                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
                 </TouchableOpacity>
               </View>
             </View>

@@ -9,29 +9,68 @@ import {
   KeyboardAvoidingView,
   Platform,
   FlatList,
+  ScrollView,
   Alert,
+  Modal,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../services/ApiService';
-import { Persona } from '../types';
+import { Persona, HighlightItem, LegendItem } from '../types';
+import { useTranslation } from 'react-i18next';
 
-export default function PromptEnhancerScreen({ navigation }: { navigation: any }) {
+const GENERATION_TYPES = [
+  { id: 'GENERAL_CHAT', labelKey: 'categories.general_chat', icon: 'chatbox-outline' },
+  { id: 'IMAGE_GENERATION', labelKey: 'categories.image_generation', icon: 'image-outline' },
+  { id: 'VIDEO_GENERATION', labelKey: 'categories.video_generation', icon: 'videocam-outline' },
+  { id: 'CODE_GENERATION', labelKey: 'categories.code_generation', icon: 'code-slash-outline' },
+  { id: 'STORY_WRITING', labelKey: 'categories.story_writing', icon: 'book-outline' },
+  { id: 'REASONING', labelKey: 'categories.reasoning', icon: 'git-network-outline' },
+  { id: 'STRATEGY', labelKey: 'categories.strategy', icon: 'trending-up-outline' },
+  { id: 'ROLEPLAY', labelKey: 'categories.roleplay', icon: 'people-outline' },
+  { id: 'LONG_FORM', labelKey: 'categories.long_form', icon: 'document-text-outline' },
+  { id: 'DATA_ANALYSIS', labelKey: 'categories.data_analysis', icon: 'analytics-outline' },
+  { id: 'VOICE', labelKey: 'categories.voice', icon: 'mic-outline' },
+  { id: 'OTHER', labelKey: 'categories.other', icon: 'ellipsis-horizontal-outline' },
+];
+
+export default function PromptEnhancerScreen({ route, navigation }: { route: any, navigation: any }) {
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
+  const contextId = route?.params?.contextId || route?.params?.folderId || null;
 
-  // États applicatifs
+  // États applicatifs principaux
   const [prompt, setPrompt] = useState('');
   const [enhancedPrompt, setEnhancedPrompt] = useState('');
+  const [isEditingText, setIsEditingText] = useState(false);
+  
+  // Métadonnées d'édition pour la sauvegarde/publication
+  const [metaTitle, setMetaTitle] = useState('');
+  const [metaDescription, setMetaDescription] = useState('');
+  const [metaTags, setMetaTags] = useState<string[]>([]);
+  const [newTagInput, setNewTagInput] = useState('');
+
+  // États d'analyse du prompt
+  const [analysis, setAnalysis] = useState<{ highlights?: HighlightItem[]; legend?: LegendItem[] }>({});
+  const [loadingMeta, setLoadingMeta] = useState(false);
+
+  // Portion active sélectionnée au clic
+  const [activeSegment, setActiveSegment] = useState<HighlightItem | null>(null);
+
+  // Config Experts & Catégories
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [selectedPersonaId, setSelectedPersonaId] = useState<string | null>(null);
+  const [selectedGenType, setSelectedGenType] = useState('GENERAL_CHAT');
   
-  // États de contrôle UI
+  // États de chargement
   const [loadingPersonas, setLoadingPersonas] = useState(true);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [genOptionsVisible, setGenOptionsVisible] = useState(false);
 
   useEffect(() => {
     const loadPersonas = async () => {
@@ -39,14 +78,9 @@ export default function PromptEnhancerScreen({ navigation }: { navigation: any }
         setLoadingPersonas(true);
         const data = await ApiService.getPersonas();
         setPersonas(data);
-        
-        // Sélectionne le premier persona disponible par défaut
-        if (data && data.length > 0) {
-          setSelectedPersonaId(data[0].id);
-        }
+        if (data && data.length > 0) setSelectedPersonaId(data[0].id);
       } catch (err) {
-        console.error('Erreur personas:', err);
-        Alert.alert('Erreur', 'Impossible de récupérer la liste des personas.');
+        console.error(err);
       } finally {
         setLoadingPersonas(false);
       }
@@ -58,56 +92,147 @@ export default function PromptEnhancerScreen({ navigation }: { navigation: any }
     if (!prompt.trim()) return;
     try {
       setIsEnhancing(true);
-      
-      // Adaptation à l'ApiService : text, personaId, et category
       const result = await ApiService.enhancePrompt(
         prompt.trim(), 
         selectedPersonaId, 
-        'GENERAL_CHAT'
-      );
+        selectedGenType
+      ) as any;
       
-      setEnhancedPrompt(result.enhanced_text);
+      const optimizedText = result.optimized_prompt || result.improvedPrompt || result.enhanced_text || '';
+      setEnhancedPrompt(optimizedText);
+
+      if (optimizedText) {
+        fetchAiMetadata(optimizedText);
+      }
     } catch (err) {
       console.error(err);
-      Alert.alert('Erreur', "Une erreur est survenue pendant l'optimisation.");
+      Alert.alert(t('common.error'), t('enhancer.enhanceError'));
     } finally {
       setIsEnhancing(false);
     }
   };
 
+  const fetchAiMetadata = async (targetText: string) => {
+    try {
+      setLoadingMeta(true);
+      const [metaRes, tagsRes, highlightRes] = await Promise.all([
+        ApiService.generateMeta(targetText).catch(() => ({ title: t('enhancer.newPrompt'), description: '' })),
+        ApiService.generateTags(targetText).catch(() => ({ tags: [] })),
+        ApiService.highlightPrompt(targetText).catch(() => ({}))
+      ]);
+
+      setMetaTitle(metaRes.title);
+      setMetaDescription(metaRes.description);
+      setMetaTags(tagsRes.tags || []);
+      setAnalysis(highlightRes || {});
+    } catch (err) {
+      console.error('Meta extraction failure:', err);
+    } finally {
+      setLoadingMeta(false);
+    }
+  };
+
+  const handleRegenerateMetaWithAi = () => {
+    if (!enhancedPrompt) return;
+    fetchAiMetadata(enhancedPrompt);
+  };
+
+  const handleRemoveTag = (indexToRemove: number) => {
+    setMetaTags(prev => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const handleAddTag = () => {
+    if (!newTagInput.trim()) return;
+    const cleanTag = newTagInput.trim().toLowerCase().replace('#', '');
+    if (cleanTag.length > 30) {
+      Alert.alert(t('common.error'), t('enhancer.tagTooLong'));
+      return;
+    }
+    if (metaTags.length >= 8) {
+      Alert.alert(t('enhancer.limitReached'), t('enhancer.maxTags'));
+      return;
+    }
+    if (!metaTags.includes(cleanTag)) {
+      setMetaTags(prev => [...prev, cleanTag]);
+    }
+    setNewTagInput('');
+  };
+
+    const handlePublish = async (shouldBePublic: boolean) => {
+      if (!metaTitle.trim()) {
+        Alert.alert(t('common.error'), t('enhancer.titleRequired'));
+        return;
+      }
+      if (!enhancedPrompt.trim()) {
+        Alert.alert(t('common.error'), t('enhancer.contentRequired'));
+        return;
+      }
+
+      try {
+        setIsPublishing(true);
+        const payload = {
+          title: metaTitle.trim(),
+          content: enhancedPrompt.trim(),
+          description: metaDescription.trim() || null, 
+          category: selectedGenType, 
+          is_public: shouldBePublic,
+          is_published: shouldBePublic,
+          tags: metaTags.length > 0 ? metaTags : null, 
+          original_content: prompt.trim() || null
+        };
+
+        await ApiService.publishCommunityPrompt(payload);
+        Alert.alert(t('common.success'), shouldBePublic ? t('enhancer.published') : t('enhancer.saved'));
+        // Reset the screen to its initial state so the user can send a new prompt
+        handleStartOver();
+      } catch (err: any) {
+        console.error('Submission error:', err);
+        Alert.alert(t('common.error'), t('enhancer.publishError'));
+      } finally {
+        setIsPublishing(false);
+      }
+    };
+
   const toggleListening = () => {
     setIsListening(!isListening);
-    if (!isListening) {
-      setPrompt("Exemple de texte dicté au micro...");
-    }
+    if (!isListening) setPrompt("Explain data and finance");
   };
 
   const copyToClipboard = async () => {
     if (!enhancedPrompt) return;
     await Clipboard.setStringAsync(enhancedPrompt);
-    Alert.alert('Succès', 'Le prompt optimisé a été copié !');
+    Alert.alert(t('common.success'), t('enhancer.copied'));
+  };
+
+  const handleStartOver = () => {
+    // Clear both input and generated state to return to the initial screen
+    setPrompt('');
+    setEnhancedPrompt('');
+    setAnalysis({});
+    setMetaTitle('');
+    setMetaDescription('');
+    setMetaTags([]);
+    setActiveSegment(null);
+    setIsEditingText(false);
   };
 
   return (
     <View style={[styles.mainContainer, { backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }]}>
       
-      {/* En-tête fixe épurée */}
+      {/* En-tête fixe */}
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        
         <View style={styles.titleWrapper}>
-          <Ionicons name="sparkles-sharp" size={18} color={theme.primary} style={{ marginRight: 6 }} />
-          <Text style={[styles.mainTitle, { color: theme.text }]}>Copy & Prompt</Text>
+          <Text style={[styles.mainTitle, { color: theme.text }]}>{t('enhancer.title')}</Text>
         </View>
-
         <View style={{ width: 32 }} /> 
       </View>
 
-      {/* ZONE CENTRALE DYNAMIQUE */}
-      <View style={styles.centerContent}>
-        {!enhancedPrompt ? (
+      {/* ZONE DYNAMIQUE PRINCIPALE */}
+      {!enhancedPrompt ? (
+        <View style={styles.centerContent}>
           <View style={styles.centerOrbWrapper}>
             <View style={[styles.orbBackground, { backgroundColor: isDarkMode ? 'rgba(255, 159, 28, 0.08)' : 'rgba(255, 159, 28, 0.12)' }]}>
               <View style={[styles.orbMain, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -115,7 +240,7 @@ export default function PromptEnhancerScreen({ navigation }: { navigation: any }
                   <ActivityIndicator size="large" color={theme.primary} />
                 ) : isListening ? (
                   <View style={styles.voiceWaveContainer}>
-                    <Text style={[styles.orbStatusText, { color: theme.text }]}>Écoute en cours...</Text>
+                    <Text style={[styles.orbStatusText, { color: theme.text }]}>{t('enhancer.listening')}</Text>
                     <View style={styles.waveRow}>
                       <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 24 }]} />
                       <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 40 }]} />
@@ -123,112 +248,303 @@ export default function PromptEnhancerScreen({ navigation }: { navigation: any }
                     </View>
                   </View>
                 ) : (
-                  <Text style={[styles.orbText, { color: theme.text }]}>
-                    {prompt.trim() ? "Instruction prête" : "Prêt à transformer vos\nidées"}
+                  <Text style={[styles.orbText, { color: theme.text }]}> 
+                    {prompt.trim() ? t('enhancer.instructionReady') : t('enhancer.ready')}
                   </Text>
                 )}
               </View>
             </View>
           </View>
-        ) : (
-          /* AFFICHAGE COMPACT AVANT / APRÈS */
-          <View style={styles.comparisonContainer}>
-            <View style={[styles.diffBox, { backgroundColor: theme.background, borderColor: theme.border }]}>
-              <View style={styles.diffHeader}>
-                <Text style={[styles.diffBadgeText, { color: theme.subtext }]}>INITIAL</Text>
-                <TouchableOpacity onPress={() => setEnhancedPrompt('')} style={styles.resetButton}>
-                  <Ionicons name="refresh-outline" size={14} color={theme.subtext} />
-                </TouchableOpacity>
-              </View>
-              <Text style={[styles.diffContent, { color: theme.subtext }]} numberOfLines={2}>
-                {prompt}
-              </Text>
-            </View>
-
-            <View style={[styles.resultBox, { backgroundColor: theme.card, borderColor: theme.primary }]}>
-              <View style={styles.resultHeader}>
-                <Text style={[styles.diffBadgeText, { color: theme.primary }]}>OPTIMISÉ</Text>
-                <TouchableOpacity onPress={copyToClipboard} style={styles.copyButton}>
-                  <Ionicons name="copy-outline" size={16} color={theme.primary} />
-                  <Text style={[styles.copyText, { color: theme.primary }]}>Copier</Text>
-                </TouchableOpacity>
-              </View>
-              <Text style={[styles.resultContent, { color: theme.text }]} numberOfLines={8}>
-                {enhancedPrompt}
-              </Text>
-            </View>
-          </View>
-        )}
-      </View>
-
-      {/* ZONE BASSE COMPACTE */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 70 : 0}
-        style={[styles.bottomWrapper, { paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16 }]}
-      >
-        <Text style={[styles.sectionLabel, { color: theme.subtext }]}>CHOIX DU PERSONA EXPERT</Text>
-        {loadingPersonas ? (
-          <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 8 }} />
-        ) : (
-          <FlatList
-            horizontal
-            data={personas}
-            keyExtractor={(item) => item.id}
-            showsHorizontalScrollIndicator={false}
-            renderItem={({ item }) => {
-              const isSelected = selectedPersonaId === item.id;
-              return (
-                <TouchableOpacity
-                  onPress={() => setSelectedPersonaId(item.id)}
-                  style={[
-                    styles.personaChip,
-                    { 
-                      backgroundColor: isSelected 
-                        ? (isDarkMode ? 'rgba(255, 159, 28, 0.15)' : 'rgba(255, 159, 28, 0.1)') 
-                        : theme.card, 
-                      borderColor: isSelected ? theme.primary : theme.border,
-                      borderWidth: 1
-                    }
-                  ]}
-                >
-                  <Text style={[styles.personaChipText, { color: isSelected ? theme.primary : theme.text }]}>
-                    {item.title || item.description}
-                  </Text>
-                </TouchableOpacity>
-              );
-            }}
-            style={styles.personaList}
-          />
-        )}
-
-        {/* Input Bar Adaptative */}
-        <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}>
-          <TextInput
-            placeholder="Optimise mon idée de prompt..."
-            placeholderTextColor={theme.subtext}
-            style={[styles.bottomInput, { color: theme.text }]}
-            value={prompt}
-            onChangeText={setPrompt}
-          />
+        </View>
+      ) : (
+        <ScrollView style={styles.resultScrollView} contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
           
-          <TouchableOpacity 
-            onPress={toggleListening} 
-            style={[styles.iconMicrophone, isListening && { backgroundColor: theme.primary + '20' }]}
-          >
-            <Ionicons name={isListening ? "mic" : "mic-outline"} size={20} color={theme.primary} />
+          <TouchableOpacity onPress={handleStartOver} style={[styles.startOverButton, { borderColor: theme.border }]}>
+            <Ionicons name="refresh-outline" size={16} color={theme.subtext} />
+            <Text style={[styles.startOverText, { color: theme.subtext }]}>{t('enhancer.startOver')}</Text>
           </TouchableOpacity>
 
-          {prompt.trim().length > 0 && (
-            <TouchableOpacity 
-              onPress={handleEnhance} 
-              style={[styles.sendButton, { backgroundColor: theme.primary }]}
-            >
-              <Ionicons name="sparkles" size={14} color="#FFF" />
-            </TouchableOpacity>
+          {/* Draft Initial */}
+          <View style={styles.resultSectionBlock}>
+            <Text style={[styles.resultSectionTitle, { color: theme.subtext }]}>{t('enhancer.originalDraft')}</Text>
+            <Text style={[styles.originalDraftBoxText, { color: theme.text }]}>"{prompt}"</Text>
+          </View>
+
+          {/* Bloc Affichage Text Imbriqué Inline */}
+          <View style={styles.resultSectionBlock}>
+            <View style={styles.spaceBetweenRow}>
+              <Text style={[styles.resultSectionTitle, { color: theme.subtext }]}>{t('enhancer.enhancedPrompt')}</Text>
+              <View style={styles.actionRowGap}>
+                <TouchableOpacity onPress={() => setIsEditingText(!isEditingText)} style={styles.smallActionBtn}>
+                  <Ionicons name={isEditingText ? "eye-outline" : "create-outline"} size={16} color={theme.primary} />
+                  <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '600' }}>
+                    {isEditingText ? t('enhancer.visualView') : t('enhancer.editText')}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={copyToClipboard} style={styles.smallActionBtn}>
+                  <Ionicons name="copy-outline" size={16} color={theme.primary} />
+                  <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '600' }}>{t('common.copy')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Fenêtre d'analyse contextuelle (Info-bulle s'affichant au clic d'un segment) */}
+            {activeSegment && !isEditingText && (
+              <View style={[styles.floatingAnalysisTooltip, { backgroundColor: theme.card, borderColor: theme.primary }]}>
+                <View style={styles.tooltipHeader}>
+                  <View style={styles.tooltipTitleContainer}>
+                    <Ionicons name="sparkles" size={14} color={theme.primary} style={{ marginRight: 6 }} />
+                    <Text style={[styles.tooltipTypeTitle, { color: theme.primary }]}>
+                      {activeSegment.type}
+                    </Text>
+                  </View>
+                  <TouchableOpacity onPress={() => setActiveSegment(null)}>
+                    <Ionicons name="close-circle" size={18} color={theme.subtext} />
+                  </TouchableOpacity>
+                </View>
+                <Text style={[styles.tooltipExplanationText, { color: theme.text }]}>
+                  {activeSegment.explanation}
+                </Text>
+              </View>
+            )}
+            
+            {isEditingText ? (
+              <TextInput
+                multiline
+                style={[styles.enhancedTextInputArea, { color: theme.text, backgroundColor: theme.card, borderColor: theme.primary }]}
+                value={enhancedPrompt}
+                onChangeText={setEnhancedPrompt}
+              />
+            ) : (
+              /* TEXTE GROUPÉ INTERACTIF : Rendu continu inline avec couleurs spécifiques */
+              <View style={[styles.textGroupingContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <Text style={styles.interactiveMainParagraph}>
+                  {analysis?.highlights && Array.isArray(analysis.highlights) && analysis.highlights.length > 0 ? (
+                    analysis.highlights.map((item, idx) => {
+                      const matchingLegend = analysis.legend?.find(l => l.type === item.type);
+                      const textColor = matchingLegend?.color || theme.primary;
+                      const isSelected = activeSegment?.substring === item.substring;
+
+                      return (
+                        <Text
+                          key={`inline-segment-${idx}`}
+                          onPress={() => setActiveSegment(item)}
+                          style={[
+                            styles.inlineColoredText,
+                            { 
+                              color: textColor,
+                              fontWeight: isSelected ? '700' : '500',
+                              backgroundColor: isSelected ? `${textColor}20` : 'transparent'
+                            }
+                          ]}
+                        >
+                          {item.substring || item.improved || ''}{' '}
+                        </Text>
+                      );
+                    })
+                  ) : (
+                    <Text style={{ color: theme.text }}>{enhancedPrompt}</Text>
+                  )}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Légende Compacte des Couleurs */}
+          {analysis?.legend && Array.isArray(analysis.legend) && analysis.legend.length > 0 && (
+            <View style={[styles.analysisCard, { backgroundColor: theme.card, borderColor: theme.border, marginBottom: 20 }]}>
+              <View style={styles.legendContainer}>
+                <Text style={[styles.legendTitle, { color: theme.subtext }]}>{t('enhancer.analysis')}</Text>
+                <View style={styles.legendRow}>
+                  {analysis.legend.map((leg, idx) => (
+                    <View key={`legend-${idx}`} style={styles.legendBadge}>
+                      <View style={[styles.legendColorDot, { backgroundColor: leg.color || '#6B7280' }]} />
+                      <Text style={[styles.legendLabel, { color: theme.text }]}>{leg.label}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
           )}
-        </View>
-      </KeyboardAvoidingView>
+
+          {/* Formulaire de Publication Complet */}
+          <View style={[styles.publishCard, { borderTopColor: theme.border }]}>
+            <View style={styles.spaceBetweenRow}>
+              <Text style={[styles.publishSectionTitle, { color: theme.text }]}>{t('enhancer.publishTitle')}</Text>
+              <TouchableOpacity onPress={handleRegenerateMetaWithAi} style={styles.aiGenerateBtn}>
+                <Ionicons name="sparkles" size={14} color={theme.primary} />
+                <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>{t('enhancer.generateWithAi')}</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.publishSubLabel, { color: theme.subtext }]}>{t('enhancer.publishSubtitle')}</Text>
+
+            {loadingMeta && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 10 }} />}
+
+            {/* Édition Titre */}
+            <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.titleField')}</Text>
+            <TextInput
+              style={[styles.formInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
+              value={metaTitle}
+              onChangeText={setMetaTitle}
+              maxLength={100}
+              placeholder={t('enhancer.titlePlaceholder')}
+              placeholderTextColor={theme.subtext}
+            />
+            <Text style={styles.charCountText}>{metaTitle.length}/100</Text>
+
+            {/* Édition Description */}
+            <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.description')}</Text>
+            <TextInput
+              multiline
+              numberOfLines={3}
+              style={[styles.formInputMultiline, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
+              value={metaDescription}
+              onChangeText={setMetaDescription}
+              maxLength={500}
+              placeholder={t('enhancer.descriptionPlaceholder')}
+              placeholderTextColor={theme.subtext}
+            />
+            <Text style={styles.charCountText}>{metaDescription.length}/500</Text>
+
+            {/* REINTEGRATION DE LA GESTION ACTIVE DES TAGS */}
+            <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.tags')}</Text>
+            <View style={styles.tagAppendContainer}>
+              <TextInput
+                style={[styles.tagInputField, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
+                placeholder={t('enhancer.tagPlaceholder')}
+                placeholderTextColor={theme.subtext}
+                value={newTagInput}
+                onChangeText={setNewTagInput}
+                onSubmitEditing={handleAddTag}
+              />
+              <TouchableOpacity onPress={handleAddTag} style={[styles.addTagBtn, { backgroundColor: theme.primary }]}>
+                <Ionicons name="add" size={20} color="#FFF" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.tagsContainerWrap}>
+              {metaTags.map((tag, idx) => (
+                <View key={idx} style={[styles.editableTagBadge, { backgroundColor: isDarkMode ? '#2C2C2E' : '#E5E5EA' }]}>
+                  <Text style={[styles.editableTagText, { color: theme.text }]}>#{tag}</Text>
+                  <TouchableOpacity onPress={() => handleRemoveTag(idx)} style={styles.removeTagX}>
+                    <Ionicons name="close-circle" size={14} color={theme.subtext} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+
+            {/* Actions de Soumission */}
+            {isPublishing ? (
+              <ActivityIndicator size="large" color={theme.primary} style={{ marginTop: 20 }} />
+            ) : (
+              <View style={styles.submissionRowButtons}>
+                <TouchableOpacity onPress={() => handlePublish(false)} style={[styles.btnActionSecondary, { borderColor: theme.border }]}>
+                  <Text style={{ color: theme.text, fontWeight: '600' }}>{t('enhancer.savePrivate')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => handlePublish(true)} style={[styles.btnActionPrimary, { backgroundColor: theme.primary }]}>
+                  <Text style={{ color: '#FFF', fontWeight: '700' }}>{t('enhancer.publish')}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </ScrollView>
+      )}
+
+      {/* ZONE BASSE STATIQUE (Visible uniquement en mode édition / pré-génération) */}
+      {!enhancedPrompt && (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 70 : 0}
+          style={[styles.bottomWrapper, { paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16 }]}
+        >
+
+
+          <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}>
+            <TextInput
+              placeholder={t('enhancer.inputPlaceholder')}
+              placeholderTextColor={theme.subtext}
+              style={[styles.bottomInput, { color: theme.text }]}
+              value={prompt}
+              onChangeText={setPrompt}
+            />
+            <TouchableOpacity onPress={toggleListening} style={[styles.iconMicrophone, isListening && { backgroundColor: theme.primary + '20' }]}>
+              <Ionicons name={isListening ? "mic" : "mic-outline"} size={20} color={theme.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setGenOptionsVisible(true)} style={[styles.iconMicrophone, { marginRight: 6 }]}>
+              <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
+            </TouchableOpacity>
+            {prompt.trim().length > 0 && (
+              <TouchableOpacity onPress={handleEnhance} style={[styles.sendButton, { backgroundColor: theme.primary }]}>
+                <Ionicons name="sparkles" size={14} color="#FFF" />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Modal showing the hidden selectors */}
+          <Modal visible={genOptionsVisible} transparent animationType="slide" onRequestClose={() => setGenOptionsVisible(false)}>
+            <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' }}>
+              <View style={{ backgroundColor: theme.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, maxHeight: '60%' }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                  <Text style={{ fontWeight: '700', color: theme.text }}>{t('enhancer.options')}</Text>
+                  <TouchableOpacity onPress={() => setGenOptionsVisible(false)} style={{ padding: 6 }}>
+                    <Ionicons name="close" size={20} color={theme.subtext} />
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={{ color: theme.subtext, fontSize: 11, fontWeight: '700', marginBottom: 8 }}>{t('enhancer.generationType')}</Text>
+                <FlatList
+                  horizontal
+                  data={GENERATION_TYPES}
+                  keyExtractor={(item) => item.id}
+                  showsHorizontalScrollIndicator={false}
+                  renderItem={({ item }) => {
+                    const isSelected = selectedGenType === item.id;
+                    return (
+                      <TouchableOpacity
+                        onPress={() => setSelectedGenType(item.id)}
+                        style={[styles.typeChip, { backgroundColor: isSelected ? theme.primary : theme.card, borderColor: isSelected ? theme.primary : theme.border, borderWidth: 1, marginRight: 8 }]}
+                      >
+                        <Ionicons name={item.icon as any} size={14} color={isSelected ? '#FFF' : theme.primary} style={{ marginRight: 6 }} />
+                        <Text style={[styles.typeChipText, { color: isSelected ? '#FFF' : theme.text }]}>{t(item.labelKey)}</Text>
+                      </TouchableOpacity>
+                    );
+                  }}
+                  style={{ marginBottom: 12 }}
+                />
+
+                <Text style={{ color: theme.subtext, fontSize: 11, fontWeight: '700', marginBottom: 8 }}>{t('enhancer.expertPersona')}</Text>
+                {loadingPersonas ? (
+                  <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 8 }} />
+                ) : (
+                  <FlatList
+                    horizontal
+                    data={personas}
+                    keyExtractor={(item) => item.id}
+                    showsHorizontalScrollIndicator={false}
+                    renderItem={({ item }) => {
+                      const isSelected = selectedPersonaId === item.id;
+                      return (
+                        <TouchableOpacity
+                          onPress={() => setSelectedPersonaId(item.id)}
+                          style={[styles.personaChip, { backgroundColor: isSelected ? (isDarkMode ? 'rgba(255, 159, 28, 0.15)' : 'rgba(255, 159, 28, 0.1)') : theme.card, borderColor: isSelected ? theme.primary : theme.border, borderWidth: 1, marginRight: 8 }]}
+                        >
+                          <Text style={[styles.personaChipText, { color: isSelected ? theme.primary : theme.text }]}>{item.title || item.description}</Text>
+                        </TouchableOpacity>
+                      );
+                    }}
+                  />
+                )}
+
+                <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 }}>
+                  <TouchableOpacity onPress={() => setGenOptionsVisible(false)} style={[styles.btnActionSecondary, { borderColor: theme.border, paddingHorizontal: 12, height: 40, justifyContent: 'center', borderRadius: 8 }]}> 
+                    <Text style={{ color: theme.text }}>{t('common.done')}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+        </KeyboardAvoidingView>
+      )}
     </View>
   );
 }
@@ -242,30 +558,83 @@ const styles = StyleSheet.create({
   centerContent: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   centerOrbWrapper: { justifyContent: 'center', alignItems: 'center', width: '100%' },
   orbBackground: { width: 290, height: 290, borderRadius: 145, justifyContent: 'center', alignItems: 'center' },
-  orbMain: { width: 256, height: 256, borderRadius: 128, borderWidth: 1, justifyContent: 'center', alignItems: 'center', padding: 30, ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.03, shadowRadius: 8 }, android: { elevation: 1 } }) },
+  orbMain: { width: 256, height: 256, borderRadius: 128, borderWidth: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
   orbText: { fontSize: 14, textAlign: 'center', fontWeight: '600', lineHeight: 20, opacity: 0.85 },
   orbStatusText: { fontSize: 13, fontWeight: '600', marginBottom: 10 },
   voiceWaveContainer: { alignItems: 'center' },
   waveRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   waveBar: { width: 4, borderRadius: 2 },
-  comparisonContainer: { width: '100%', gap: 12 },
-  diffBox: { padding: 12, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed' },
-  diffHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  resetButton: { padding: 2 },
-  diffBadgeText: { fontSize: 10, fontWeight: '800', marginBottom: 4, letterSpacing: 1 },
-  diffContent: { fontSize: 13 },
-  resultBox: { padding: 14, borderRadius: 12, borderWidth: 1 },
-  resultHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  copyButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  copyText: { fontSize: 13, fontWeight: '600' },
-  resultContent: { fontSize: 14, lineHeight: 20 },
+  
+  resultScrollView: { flex: 1, paddingHorizontal: 20, marginTop: 12 },
+  startOverButton: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginBottom: 16 },
+  startOverText: { fontSize: 12, fontWeight: '600' },
+  resultSectionBlock: { marginBottom: 20 },
+  resultSectionTitle: { fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 },
+  originalDraftBoxText: { fontSize: 14, fontStyle: 'italic', opacity: 0.8 },
+  analysisCard: { borderRadius: 10, borderWidth: 1, padding: 12, gap: 10 },
+  
+  // Styles pour le texte groupé simple continu et interactif
+  textGroupingContainer: { borderRadius: 10, borderWidth: 1, padding: 14, minHeight: 140 },
+  interactiveMainParagraph: { fontSize: 14, lineHeight: 22 },
+  inlineColoredText: { paddingVertical: 2 },
+
+  // Info-bulle flottante contextuelle pour afficher l'analyse au clic
+  floatingAnalysisTooltip: { borderWidth: 1, borderRadius: 8, padding: 12, marginBottom: 12, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 2 },
+  tooltipHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  tooltipTitleContainer: { flexDirection: 'row', alignItems: 'center' },
+  tooltipTypeTitle: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
+  tooltipExplanationText: { fontSize: 13, lineHeight: 19, fontWeight: '400' },
+
+  legendContainer: { marginTop: 2, paddingTop: 2 },
+  legendTitle: { fontSize: 10, fontWeight: '800', marginBottom: 8, letterSpacing: 0.5 },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  legendBadge: { flexDirection: 'row', alignItems: 'center', marginRight: 12, marginBottom: 4 },
+  legendColorDot: { width: 8, height: 8, borderRadius: 4, marginRight: 4 },
+  legendLabel: { fontSize: 11, fontWeight: '600' },
+
+  spaceBetweenRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+  actionRowGap: { flexDirection: 'row', gap: 12 },
+  smallActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4 },
+  enhancedTextInputArea: { borderRadius: 10, borderWidth: 1, padding: 12, fontSize: 14, lineHeight: 20, minHeight: 140, textAlignVertical: 'top' },
+  
+  publishCard: { borderTopWidth: 1, paddingTop: 20, marginTop: 10 },
+  publishSectionTitle: { fontSize: 16, fontWeight: '700' },
+  aiGenerateBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: 'rgba(255,122,0,0.2)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14 },
+  publishSubLabel: { fontSize: 12, marginTop: 4, marginBottom: 16 },
+  inputFieldTitle: { fontSize: 13, fontWeight: '600', marginBottom: 6 },
+  formInput: { height: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 14 },
+  formInputMultiline: { minHeight: 80, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingTop: 10, fontSize: 14, textAlignVertical: 'top' },
+  charCountText: { fontSize: 10, color: '#8E8E93', textAlign: 'right', marginTop: 2, marginBottom: 10 },
+  
+  // Styles liés aux tags réintégrés
+  tagAppendContainer: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  tagInputField: { flex: 1, height: 40, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 13 },
+  addTagBtn: { width: 40, height: 40, borderRadius: 8, justifyContent: 'center', alignItems: 'center' },
+  tagsContainerWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 24 },
+  editableTagBadge: { flexDirection: 'row', alignItems: 'center', paddingLeft: 10, paddingRight: 6, paddingVertical: 4, borderRadius: 12 },
+  editableTagText: { fontSize: 11, fontWeight: '600' },
+  removeTagX: { marginLeft: 4, padding: 2 },
+
+  submissionRowButtons: { flexDirection: 'row', gap: 12, marginTop: 8 },
+  btnActionSecondary: { flex: 1, height: 48, borderRadius: 24, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
+  btnActionPrimary: { flex: 1, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
+
   bottomWrapper: { width: '100%', paddingHorizontal: 20, justifyContent: 'flex-end' },
-  sectionLabel: { fontSize: 10, fontWeight: '700', marginBottom: 8, letterSpacing: 0.8 },
-  personaList: { marginBottom: 14, marginHorizontal: -20, paddingHorizontal: 20, maxHeight: 36 },
+  sectionLabel: { fontSize: 10, fontWeight: '700', marginBottom: 6, letterSpacing: 0.8 },
+  horizontalList: { marginBottom: 10, marginHorizontal: -20, paddingHorizontal: 20, maxHeight: 36 },
+  typeChip: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, marginRight: 8, height: 32 },
+  typeChipText: { fontSize: 12, fontWeight: '600' },
   personaChip: { paddingHorizontal: 16, paddingVertical: 6, borderRadius: 16, marginRight: 8, height: 32, justifyContent: 'center', alignItems: 'center' },
   personaChipText: { fontSize: 12, fontWeight: '600' },
   searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderRadius: 28, paddingHorizontal: 16, height: 54, marginBottom: 4 },
   bottomInput: { flex: 1, fontSize: 15, paddingRight: 8, height: '100%' },
   iconMicrophone: { padding: 6, borderRadius: 16, marginRight: 4 },
   sendButton: { width: 32, height: 32, borderRadius: 16, justifyContent: 'center', alignItems: 'center' },
+
+  // Modal styles
+  modalContainer: { flex: 1, justifyContent: 'flex-end' },
+  modalContent: { backgroundColor: '#FFF', borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: 16, maxHeight: '60%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { fontWeight: '700', fontSize: 16 },
+  closeModalButton: { padding: 6 },
 });

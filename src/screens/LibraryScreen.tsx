@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../services/ApiService';
+import { useTranslation } from 'react-i18next';
 
 type TabType = 'created' | 'saved' | 'followers' | 'following';
 
@@ -28,24 +29,29 @@ interface UIComponentFolder {
 export default function LibraryScreen({ navigation }: { navigation: any }) {
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
 
-  // États applicatifs
+  // États applicatifs principaux
   const [activeTab, setActiveTab] = useState<TabType>('created');
-  const [selectedFolder, setSelectedFolder] = useState<UIComponentFolder>({ id: 'all', name: 'All prompts', color: null });
+  const [selectedFolder, setSelectedFolder] = useState<any>({ id: 'all', name: 'All prompts', color: null });
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [prompts, setPrompts] = useState<any[]>([]);
 
-  // États des dossiers
+  // Gestion des dossiers structurés par objets (évite les bugs de clés et de suppression)
   const [folders, setFolders] = useState<UIComponentFolder[]>([]);
   const [folderModalVisible, setFolderModalVisible] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-  
-  // États pour la modification d'un dossier existant
+  const [newFolderColor, setNewFolderColor] = useState<string>(theme.primary);
+
+  // Palette de couleurs pour la création/édition
+  const colorOptions = ['#FF7A00', '#007AFF', '#28C76F', '#A259FF', '#FF49B8', '#FFC857', '#00C7B7', '#FF5A5F', '#6B7280'];
+
+  // États pour la modification de dossier
   const [isEditing, setIsEditing] = useState(false);
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
 
-  // Métriques globales dynamiques
+  // Compteurs des onglets
   const [counts, setCounts] = useState({
     created: 0,
     saved: 0,
@@ -53,22 +59,22 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     following: 0,
   });
 
-  // 1. Chargement de tous les dossiers de l'utilisateur
+  // 1. Chargement des dossiers depuis le backend
   const loadFolders = async () => {
     try {
       const backendFolders = await ApiService.getFolders();
       setFolders(backendFolders || []);
     } catch (err) {
-      console.error('Erreur lors de la récupération des dossiers:', err);
+      console.error('Error fetching folders:', err);
     }
   };
 
-  // 2. Chargement de TOUTES les métriques globales en simultané au démarrage
+  // 2. Chargement des métriques globales (sécurisé contre les crashs)
   const loadGlobalMetrics = async () => {
     try {
       const [createdData, savedData] = await Promise.all([
-        ApiService.getCreatedPrompts(),
-        ApiService.getSavedPrompts()
+        ApiService.getCreatedPrompts().catch(() => []),
+        ApiService.getSavedPrompts().catch(() => [])
       ]);
 
       setCounts({
@@ -78,11 +84,11 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         following: 0, 
       });
     } catch (err) {
-      console.error('Erreur lors du chargement des métriques globales:', err);
+      console.error('Error loading global metrics:', err);
     }
   };
 
-  // 3. Chargement de la liste filtrée selon l'onglet et le dossier actif
+  // 3. Chargement de la liste des prompts selon l'onglet actif et le dossier sélectionné
   const loadPromptsData = async () => {
     try {
       setLoading(true);
@@ -95,11 +101,12 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         const savedData = await ApiService.getSavedPrompts(activeFolderId);
         setPrompts(savedData || []);
       } else {
+        // Évite les erreurs 404/405 sur les fonctionnalités d'abonnements non implémentées
         setPrompts([]);
       }
     } catch (err) {
-      console.error('Erreur Library API Fetch:', err);
-      Alert.alert('Erreur', 'Impossible de charger les données.');
+      console.error('Library Feed Sync Error:', err);
+      setPrompts([]);
     } finally {
       setLoading(false);
     }
@@ -114,33 +121,33 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     loadPromptsData();
   }, [activeTab, selectedFolder]);
 
-  // Redirection vers la vue détaillée
   const handleViewDetails = (item: any) => {
     navigation.navigate('PromptDetail', { promptItem: item, activeTab });
   };
 
-  // Gestion des options "..." sur un prompt spécifique
   const handlePromptOptions = (item: any) => {
     Alert.alert(
-      'Prompt Options',
-      'What would you like to do?',
+      t('library.promptOptions'),
+      t('library.promptOptionsMessage'),
       [
-        { text: '📂 Move to folder', onPress: () => handleMovePromptModal(item) },
-        { text: '📋 Copy prompt', onPress: () => handleCopy(item) },
-        { text: '🔍 View details', onPress: () => handleViewDetails(item) },
-        { text: '🗑️ Delete', style: 'destructive', onPress: () => handleDeleteItem(item) },
-        { text: 'Cancel', style: 'cancel' }
+        { text: `📂 ${t('library.moveToFolder')}`, onPress: () => handleMovePromptModal(item) },
+        { text: `📋 ${t('library.copyPrompt')}`, onPress: () => handleCopy(item) },
+        { text: `🔍 ${t('library.viewDetails')}`, onPress: () => handleViewDetails(item) },
+        { text: `🗑️ ${t('library.deletePrompt')}`, style: 'destructive', onPress: () => handleDeleteItem(item) },
+        { text: t('common.cancel'), style: 'cancel' }
       ]
     );
   };
 
-  // Attribution / déplacement de dossier pour un prompt
   const handleMovePromptModal = (item: any) => {
-    // Extraction sécurisée de l'id réel du prompt imbriqué pour éviter la 404
-    const targetId = item.prompt?.id || item.id;
+    const isSavedTab = activeTab === 'saved';
+    
+    // Extraction précise selon la structure réelle de votre backend
+    const targetId = isSavedTab ? item.saved_prompt_id : (item.id || item.prompt?.id);
     
     if (!targetId) {
-      Alert.alert('Erreur', 'Impossible de localiser l’identifiant unique de ce prompt.');
+      console.log("[Move Folder Error] Structure de l'item reçue :", item);
+      Alert.alert(t('common.error'), 'Unable to locate unique ID for this action.');
       return;
     }
 
@@ -148,108 +155,126 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
       text: `📁 ${f.name}`,
       onPress: async () => {
         try {
-          await ApiService.assignFolderToPrompt(targetId, f.id);
-          Alert.alert('Succès', `Prompt déplacé dans "${f.name}".`);
+          if (isSavedTab) {
+            // Appelle /library/saved/${saved_prompt_id}/move
+            await ApiService.moveSavedPrompt(targetId, f.id);
+          } else {
+            await ApiService.assignFolderToPrompt(targetId, f.id);
+          }
+          Alert.alert(t('common.success'), t('library.moved', { folder: f.name }));
           await loadPromptsData(); 
         } catch (err) {
-          Alert.alert('Erreur', 'Impossible d’assigner le dossier.');
+          console.error('Error moving prompt:', err);
+          Alert.alert(t('common.error'), t('library.moveError'));
         }
       }
     }));
 
     Alert.alert(
-      'Move to Folder',
-      'Select a destination folder:',
+      t('library.moveTitle'),
+      t('library.moveMessage'),
       [
         ...folderButtons, 
         { 
-          text: '❌ Remove from folder', 
+          text: `❌ ${t('library.removeFromFolder')}`,
           onPress: async () => {
             try {
-              await ApiService.assignFolderToPrompt(targetId, null);
+              if (isSavedTab) {
+                await ApiService.moveSavedPrompt(targetId, null);
+              } else {
+                await ApiService.assignFolderToPrompt(targetId, null);
+              }
+              Alert.alert(t('common.success'), t('library.removed'));
               await loadPromptsData();
-            } catch (e) {}
+            } catch (e) {
+              Alert.alert(t('common.error'), t('library.removeError'));
+            }
           }
         }, 
-        { text: 'Cancel', style: 'cancel' }
+        { text: t('common.cancel'), style: 'cancel' }
       ]
     );
   };
 
-  // Gestion de l'appui long sur un badge de dossier (Rename/Delete)
   const handleFolderLongPress = (folder: UIComponentFolder) => {
     if (folder.id === 'all') return;
 
     Alert.alert(
-      `Manage "${folder.name}"`,
-      'Choose an action for this folder:',
+      t('library.manageFolder', { folder: folder.name }),
+      t('library.manageFolderMessage'),
       [
         {
-          text: '✏️ Rename folder',
+          text: `✏️ ${t('library.renameFolder')}`,
           onPress: () => {
             setIsEditing(true);
             setEditingFolderId(folder.id);
             setNewFolderName(folder.name);
+            setNewFolderColor(folder.color || theme.primary);
             setFolderModalVisible(true);
           }
         },
         {
-          text: '🗑️ Delete folder',
+          text: `🗑️ ${t('library.deleteFolder')}`,
           style: 'destructive',
           onPress: () => handleConfirmDeleteFolder(folder)
         },
-        { text: 'Cancel', style: 'cancel' }
+        { text: t('common.cancel'), style: 'cancel' }
       ]
     );
   };
 
-  // Création OU Modification d'un dossier (Validation)
-  const handleSaveFolder = async () => {
+  // Gestion unifiée de la création et de la modification (Fix du bug de doublon undefined)
+  const handleSaveFolderAction = async () => {
     if (!newFolderName.trim()) {
-      Alert.alert('Erreur', 'Le nom du dossier ne peut pas être vide.');
+      Alert.alert(t('common.error'), t('library.folderNameRequired'));
       return;
     }
 
     try {
       if (isEditing && editingFolderId) {
-        const updated = await ApiService.updateFolder(editingFolderId, newFolderName.trim(), '#007AFF');
-        setFolders(prev => prev.map(f => f.id === editingFolderId ? { ...f, name: updated.name } : f));
+        // Flux d'édition/renommage
+        const updated = await ApiService.updateFolder(editingFolderId, newFolderName.trim(), newFolderColor);
+        
+        setFolders(prev => prev.map(f => f.id === editingFolderId ? { ...f, name: updated.name, color: updated.color } : f));
+        
         if (selectedFolder.id === editingFolderId) {
-          setSelectedFolder({ ...selectedFolder, name: updated.name });
+          setSelectedFolder({ ...selectedFolder, name: updated.name, color: updated.color });
         }
-        Alert.alert('Succès', 'Dossier renommé.');
+        Alert.alert(t('common.success'), t('library.folderRenamed'));
       } else {
-        const newFolder = await ApiService.createFolder(newFolderName.trim(), '#007AFF');
+        // Flux de création pure
+        const newFolder = await ApiService.createFolder(newFolderName.trim(), newFolderColor);
         setFolders(prev => [...prev, newFolder]);
-        setSelectedFolder({ id: newFolder.id, name: newFolder.name, color: newFolder.color });
+        setSelectedFolder(newFolder);
       }
       closeFolderModal();
     } catch (err) {
       console.error(err);
-      Alert.alert('Erreur', 'Opération impossible sur le serveur.');
+      Alert.alert(t('common.error'), t('library.operationFailed'));
     }
   };
 
-  // Suppression d'un dossier
+  // Suppression définitive d'un dossier (Fix du bug où l'action ne faisait rien)
   const handleConfirmDeleteFolder = (folder: UIComponentFolder) => {
     Alert.alert(
-      'Delete Folder',
-      `Are you sure you want to delete "${folder.name}"? The prompts inside will not be deleted.`,
+      t('library.deleteFolderTitle'),
+      t('library.deleteFolderMessage', { folder: folder.name }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
               await ApiService.deleteFolder(folder.id);
               setFolders(prev => prev.filter(f => f.id !== folder.id));
+              
               if (selectedFolder.id === folder.id) {
-                setSelectedFolder({ id: 'all', name: 'All prompts', color: null });
-              }
-              Alert.alert('Succès', 'Dossier supprimé.');
+              setSelectedFolder({ id: 'all', name: 'All prompts', color: null });
+            }
+              Alert.alert(t('common.success'), t('library.folderDeleted'));
             } catch (err) {
-              Alert.alert('Erreur', 'Impossible de supprimer le dossier.');
+              Alert.alert(t('common.error'), t('library.folderDeleteError'));
             }
           }
         }
@@ -262,6 +287,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     setIsEditing(false);
     setEditingFolderId(null);
     setNewFolderName('');
+    setNewFolderColor(theme.primary);
   };
 
   const handleCopy = async (item: any) => {
@@ -269,7 +295,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     if (!textToCopy) return;
 
     await Clipboard.setStringAsync(textToCopy);
-    Alert.alert('Succès', 'Prompt copié !');
+    Alert.alert(t('common.success'), t('library.promptCopied'));
 
     const targetId = item.prompt?.id || item.id;
     if (targetId) {
@@ -279,12 +305,12 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
 
   const handleDeleteItem = (item: any) => {
     Alert.alert(
-      'Supprimer',
-      'Voulez-vous retirer ce prompt de votre bibliothèque ?',
+      t('library.deletePromptTitle'),
+      t('library.deletePromptMessage'),
       [
-        { text: 'Annuler', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Supprimer',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -297,7 +323,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
               loadGlobalMetrics(); 
             } catch (err) {
               console.error(err);
-              Alert.alert('Erreur', 'Échec de la suppression.');
+              Alert.alert(t('common.error'), t('library.deleteError'));
             }
           },
         },
@@ -306,31 +332,31 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
   };
 
   const filteredPrompts = prompts.filter((item) => {
-    const title = (item.title || item.prompt?.title || item.original_content || '').toLowerCase();
-    const content = (item.content || item.prompt?.content || item.description || '').toLowerCase();
+    const title = (item.title || item.prompt?.title || '').toLowerCase();
+    const content = (item.content || item.prompt?.content || '').toLowerCase();
     return title.includes(searchQuery.toLowerCase()) || content.includes(searchQuery.toLowerCase());
   });
 
   return (
     <View style={[styles.mainContainer, { backgroundColor: theme.background, paddingTop: insets.top + 10 }]}>
       
-      {/* En-tête de navigation */}
+      {/* Top Header */}
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>My Library</Text>
+        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('library.title')}</Text>
         <View style={{ width: 32 }} />
       </View>
 
-      {/* Barre de métriques globales */}
+      {/* Global metrics bar */}
       <View style={styles.metricsContainer}>
         <Text style={[styles.metricsSub, { color: theme.subtext }]}>
-          {counts.created} created  ·  {counts.saved} saved  ·  {counts.followers} followers  ·  {counts.following} following
+          {t('library.metrics', counts)}
         </Text>
       </View>
 
-      {/* Onglets principaux */}
+      {/* Primary Navigation Tabs */}
       <View style={[styles.tabBarContainer, { borderBottomColor: theme.border }]}>
         {(['created', 'saved', 'followers', 'following'] as TabType[]).map((tab) => {
           const isSelected = activeTab === tab;
@@ -341,16 +367,18 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
               style={[styles.tabItem, isSelected && { borderBottomColor: theme.primary }]}
             >
               <Text style={[styles.tabText, { color: isSelected ? theme.primary : theme.subtext }]}>
-                {tab.charAt(0).toUpperCase() + tab.slice(1)} ({counts[tab] ?? 0})
+                {t(`library.tabs.${tab}`)} ({counts[tab] ?? 0})
               </Text>
             </TouchableOpacity>
           );
         })}
       </View>
 
-      {/* Carrousel horizontal des Dossiers */}
+      {/* Horizontal Folders Carousel */}
       <View style={styles.folderContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.folderScroll}>
+          
+          {/* Default "All Prompts" Object Trigger */}
           <TouchableOpacity
             onPress={() => setSelectedFolder({ id: 'all', name: 'All prompts', color: null })}
             style={[
@@ -359,27 +387,42 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
               selectedFolder.id === 'all' && { backgroundColor: theme.primary, borderColor: theme.primary }
             ]}
           >
+            <Ionicons 
+              name="layers-outline" 
+              size={14} 
+              color={selectedFolder.id === 'all' ? '#FFF' : theme.primary} 
+              style={{ marginRight: 6 }} 
+            />
             <Text style={[styles.folderText, { color: selectedFolder.id === 'all' ? '#FFF' : theme.text }]}>
-              📁 All prompts
+              {t('library.allPrompts')}
             </Text>
           </TouchableOpacity>
 
+          {/* Pastilles de couleurs dynamiques mappées par objets uniques */}
           {folders.map((folder) => {
             const isFolderSelected = selectedFolder.id === folder.id;
+            const folderColor = folder.color || theme.primary;
+
             return (
               <TouchableOpacity
-                key={folder.id}
+                key={folder.id.toString()}
                 onPress={() => setSelectedFolder(folder)}
                 onLongPress={() => handleFolderLongPress(folder)}
-                delayLongPress={400} 
+                delayLongPress={500} 
                 style={[
                   styles.folderBadge,
                   { backgroundColor: theme.card, borderColor: theme.border },
                   isFolderSelected && { backgroundColor: theme.primary, borderColor: theme.primary }
                 ]}
               >
+                <View 
+                  style={[
+                    styles.colorIndicator, 
+                    { backgroundColor: isFolderSelected ? '#FFF' : folderColor }
+                  ]} 
+                />
                 <Text style={[styles.folderText, { color: isFolderSelected ? '#FFF' : theme.text }]}>
-                  📁 {folder.name}
+                  {folder.name}
                 </Text>
               </TouchableOpacity>
             );
@@ -393,17 +436,17 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
             style={[styles.folderBadge, { backgroundColor: theme.card, borderColor: theme.border, borderStyle: 'dashed' }]}
           >
             <Text style={[styles.folderText, { color: theme.primary }]}>
-              ➕ New folder
+              + {t('library.newFolder')}
             </Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
 
-      {/* Barre de recherche */}
+      {/* Search Input */}
       <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
         <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
         <TextInput
-          placeholder="Search prompts..."
+          placeholder={t('library.search')}
           placeholderTextColor={theme.subtext}
           style={[styles.searchInput, { color: theme.text }]}
           value={searchQuery}
@@ -411,7 +454,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         />
       </View>
 
-      {/* Feed des prompts de l'onglet actif */}
+      {/* Prompts Feed */}
       {loading ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={theme.primary} />
@@ -420,7 +463,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         <View style={styles.centerContainer}>
           <Ionicons name="folder-open-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
           <Text style={[styles.emptyText, { color: theme.subtext, textAlign: 'center' }]}>
-            No prompts found here.
+            {t('library.empty')}
           </Text>
         </View>
       ) : (
@@ -435,11 +478,10 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
             contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
             renderItem={({ item }) => {
               const promptData = item.prompt || item; 
-              const displayTitle = promptData.title || 'Untitled Prompt';
+              const displayTitle = promptData.title || t('library.untitled');
               const displayBody = promptData.content || '';
-              const categoryTag = promptData.category || 'General';
-              
-              const authorName = promptData.author?.name || 'Anonymous';
+              const categoryTag = promptData.category || t('library.general');
+              const authorName = promptData.author?.name || t('common.anonymous');
               const averageRating = promptData.average_rating ?? '0.0';
 
               return (
@@ -455,7 +497,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
                           {displayTitle}
                         </Text>
                         <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>
-                          by {authorName}
+                          {t('library.byAuthor', { author: authorName })}
                         </Text>
                       </View>
                       
@@ -483,7 +525,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
                     </View>
 
                     <View style={[styles.cardFooter, { borderTopColor: theme.border }]}>
-                      <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '600' }}>View details</Text>
+                      <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '600' }}>{t('library.viewDetails')}</Text>
                       <View style={styles.ratingSection}>
                         <Ionicons name="star" size={12} color="#FFB800" />
                         <Text style={[styles.ratingText, { color: theme.text }]}> {averageRating}</Text>
@@ -497,7 +539,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         </View>
       )}
 
-      {/* Modal unique (Création / Renommage de dossiers) */}
+      {/* Add / Rename Managed Modal Box */}
       <Modal
         animationType="fade"
         transparent={true}
@@ -507,23 +549,36 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Text style={[styles.modalTitle, { color: theme.text }]}>
-              {isEditing ? 'Rename Folder' : 'Create a New Folder'}
+              {isEditing ? t('library.renameFolderTitle') : t('library.createFolderTitle')}
             </Text>
+            
             <TextInput
-              placeholder="Folder name (e.g., Coding)"
+              placeholder={t('library.folderNamePlaceholder')}
               placeholderTextColor={theme.subtext}
               style={[styles.modalInput, { color: theme.text, borderColor: theme.border, backgroundColor: isDarkMode ? 'rgba(0,0,0,0.2)' : '#FFF' }]}
               value={newFolderName}
               onChangeText={setNewFolderName}
               autoFocus
             />
+            
+            <Text style={[{ color: theme.subtext, marginTop: 10, marginBottom: 8 }]}>{t('library.color')}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
+              {colorOptions.map(c => (
+                <TouchableOpacity
+                  key={c}
+                  onPress={() => setNewFolderColor(c)}
+                  style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c, borderWidth: newFolderColor === c ? 2 : 1, borderColor: newFolderColor === c ? theme.primary : theme.border }}
+                />
+              ))}
+            </View>
+            
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.cancelBtn} onPress={closeFolderModal}>
-                <Text style={{ color: theme.subtext, fontWeight: '600' }}>Cancel</Text>
+                <Text style={{ color: theme.subtext, fontWeight: '600' }}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.saveBtn, { backgroundColor: theme.primary }]} onPress={handleSaveFolder}>
+              <TouchableOpacity style={[styles.saveBtn, { backgroundColor: theme.primary }]} onPress={handleSaveFolderAction}>
                 <Text style={{ color: '#FFF', fontWeight: '600' }}>
-                  {isEditing ? 'Save' : 'Create'}
+                  {isEditing ? t('common.save') : t('common.create')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -547,7 +602,8 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 12, fontWeight: '600' },
   folderContainer: { marginBottom: 12 },
   folderScroll: { paddingHorizontal: 20, gap: 8 },
-  folderBadge: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1, marginRight: 6 },
+  folderBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1, marginRight: 6 },
+  colorIndicator: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
   folderText: { fontSize: 12, fontWeight: '600' },
   searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, height: 40, marginHorizontal: 20, marginBottom: 16 },
   searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },

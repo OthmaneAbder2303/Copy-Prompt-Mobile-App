@@ -3,62 +3,20 @@ import { StyleSheet, Text, View, ScrollView, TouchableOpacity } from 'react-nati
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 
 export default function ReleaseNotesScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
 
-  const logs = [
-    {
-      version: '2.0',
-      title: 'Complete platform overhaul',
-      date: 'May 7, 2026',
-      description:
-        "This major version marks a complete redesign of Copy&Prompt: new interface, new library features, and many improvements to make your experience even smoother.",
-      sections: []
-    },
-    {
-      version: 'v2.0.2',
-      title: 'Minor bug fixes',
-      date: 'May 7, 2026',
-      sections: [
-        { heading: 'New features', items: ["Added the 'Release Notes' page", 'Displaying a history prompt'] },
-        { heading: 'Fixes', items: ['Disable PWA install button'] }
-      ]
-    },
-    {
-      version: 'v2.0.1',
-      title: 'Changes to functionality',
-      date: 'May 7, 2026',
-      description:
-        'Organise your saved prompts into custom folders to quickly find what you need.',
-      sections: [
-        {
-          heading: 'New features',
-          items: [
-            'Create folders in your personal library',
-            'Create contexts',
-            'Link between the extension and the app',
-            'Move prompts between your folders with a single click',
-            'Hierarchical view of your prompt collections',
-            'Ability to rename and delete your folders',
-            'Saving of prompts generated with the extension',
-            'History of generated prompts',
-            'Update page to track app developments',
-            'Multilingual website',
-            'User settings management',
-            'Linking your profile to Google and LinkedIn',
-            'Adding 2FA',
-            'Exporting user data'
-          ]
-        },
-        {
-          heading: 'Fixes',
-          items: ['Fixed a display issue with saved prompts', 'Improved library loading speed']
-        }
-      ]
-    }
-  ];
+  const logs = t('releaseNotes.logs', { returnObjects: true }) as {
+    version: string;
+    title: string;
+    date: string;
+    description?: string;
+    sections: { heading: string; items: string[] }[];
+  }[];
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top + 16 }]}> 
@@ -66,11 +24,11 @@ export default function ReleaseNotesScreen({ navigation }: { navigation: any }) 
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={22} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>Release Notes</Text>
+        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('releaseNotes.title')}</Text>
         <View style={{ width: 32 }} />
       </View>
 
-      <Text style={[styles.subtitle, { color: theme.subtext }]}>Discover the improvements and new features added to Copy&Prompt.</Text>
+      <Text style={[styles.subtitle, { color: theme.subtext }]}>{t('releaseNotes.subtitle')}</Text>
 
       {logs.map((log) => (
         <View key={log.version} style={[styles.logCard, { backgroundColor: theme.card, borderLeftColor: theme.primary, borderColor: theme.border }]}> 

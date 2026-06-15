@@ -17,15 +17,22 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../services/ApiService';
 import { ReportReason } from '../types';
+import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 
 export default function PromptDetailScreen({ route, navigation }: { route: any; navigation: any }) {
   const { promptItem } = route.params;
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const { t, i18n } = useTranslation();
 
   // Clean data extraction from nested JSON
   const promptData = promptItem.prompt || promptItem;
   const promptId = promptData.id;
+
+  // --- LOGIQUE PROPRIÉTAIRE ---
+  const isOwner = user?.id === promptData.author?.id;
 
   // App States
   const [commentText, setCommentText] = useState('');
@@ -33,6 +40,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const [loadingComments, setLoadingComments] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [userRating, setUserRating] = useState<number>(0);
+  const [isPublished, setIsPublished] = useState(promptData.is_published ?? true);
 
   // Report Modal States (image_97a201.png layout)
   const [reportModalVisible, setReportModalVisible] = useState(false);
@@ -45,12 +53,46 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
   // Dropdown list options
   const reportReasonsList = [
-    { label: 'Inappropriate content', value: 'INAPPROPRIATE' },
-    { label: 'Spam or self-promotion', value: 'SPAM' },
-    { label: 'Copyright violation', value: 'COPYRIGHT' },
-    { label: 'Misleading or false', value: 'MISLEADING' },
-    { label: 'Other', value: 'OTHER' },
+    { label: t('promptDetail.reasons.inappropriate'), value: 'INAPPROPRIATE' },
+    { label: t('promptDetail.reasons.spam'), value: 'SPAM' },
+    { label: t('promptDetail.reasons.copyright'), value: 'COPYRIGHT' },
+    { label: t('promptDetail.reasons.misleading'), value: 'MISLEADING' },
+    { label: t('promptDetail.reasons.other'), value: 'OTHER' },
   ];
+
+  // --- LOGIQUE PUBLICATION ---
+  const handleTogglePublish = async () => {
+    const newStatus = !isPublished;
+    Alert.alert(
+      newStatus ? t('promptDetail.publishTitle') : t('promptDetail.unpublishTitle'),
+      newStatus ? t('promptDetail.publishMessage') : t('promptDetail.unpublishMessage'),
+      [
+        { text: t('common.cancel'), style: "cancel" },
+        { text: t('common.confirm'), onPress: async () => {
+          try {
+            if (newStatus) {
+              await ApiService.publishCommunityPrompt({...promptData, is_published: true});
+            } else {
+              await ApiService.unpublishPrompt(promptId);
+            }
+            setIsPublished(newStatus);
+            Alert.alert(t('common.success'), t('promptDetail.publishSuccess', { status: newStatus ? t('promptDetail.published') : t('promptDetail.unpublished') }));
+          } catch (e) { Alert.alert(t('common.error'), t('promptDetail.actionFailed')); }
+        }}
+      ]
+    );
+  };
+  const showOwnerMenu = () => {
+      Alert.alert(t('promptDetail.ownerMenuTitle'), t('promptDetail.ownerMenuMessage'), [
+        { text: `✏️ ${t('promptDetail.updatePrompt')}`, onPress: handleUpdate },
+        { 
+          text: isPublished ? `🚫 ${t('promptDetail.unpublishCommunity')}` : `🚀 ${t('promptDetail.publishCommunity')}`, 
+          style: isPublished ? "destructive" : "default",
+          onPress: handleTogglePublish 
+        },
+        { text: t('common.cancel'), style: "cancel" }
+      ]);
+    };
 
   // Load comments on component mount
   // useEffect(() => {
@@ -72,7 +114,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
   const handleAddComment = async () => {
     if (!commentText.trim()) {
-      Alert.alert('Error', 'Comment cannot be empty.');
+      Alert.alert(t('common.error'), t('promptDetail.commentEmpty'));
       return;
     }
 
@@ -86,10 +128,10 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
       setComments((prev) => [newComment, ...prev]);
       setCommentText('');
       
-      Alert.alert('Success', 'Comment published successfully.');
+      Alert.alert(t('common.success'), t('promptDetail.commentPublished'));
     } catch (err) {
       console.error('Error adding comment:', err);
-      Alert.alert('Error', 'Failed to publish your comment.');
+      Alert.alert(t('common.error'), t('promptDetail.commentError'));
     } finally {
       setSubmittingComment(false);
     }
@@ -98,7 +140,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const formatDate = (dateString: string) => {
     if (!dateString) return '';
     const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
+    return date.toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
@@ -108,7 +150,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const handleCopyContent = async () => {
     if (!promptData.content) return;
     await Clipboard.setStringAsync(promptData.content);
-    Alert.alert('Success', 'Prompt content copied to clipboard!');
+    Alert.alert(t('common.success'), t('promptDetail.copySuccess'));
     try {
       await ApiService.copyCommunityPrompt(promptId);
     } catch (e) {
@@ -120,15 +162,15 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     setUserRating(ratingValue);
     try {
       await ApiService.ratePrompt(promptId, ratingValue);
-      Alert.alert('Thank you!', 'Your rating has been saved.');
+      Alert.alert(t('common.success'), t('promptDetail.ratingSaved'));
     } catch (err) {
-      Alert.alert('Error', 'Failed to submit your rating.');
+      Alert.alert(t('common.error'), t('promptDetail.ratingError'));
     }
   };
 
   const handleSubmitReport = async () => {
     if (!selectedReason) {
-      Alert.alert('Error', 'Please select a reason for your report.');
+      Alert.alert(t('common.error'), t('promptDetail.reportReasonRequired'));
       return;
     }
 
@@ -139,14 +181,14 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         additionalDetails.trim() || null
       );
 
-      Alert.alert('Report Submitted', 'Thank you. Our moderation team will review this prompt.');
+      Alert.alert(t('promptDetail.reportSubmitted'), t('promptDetail.reportThanks'));
       setReportModalVisible(false);
       setSelectedReason('');
       setAdditionalDetails('');
       setDropdownOpen(false);
     } catch (err) {
       console.error(err);
-      Alert.alert('Error', 'Failed to submit the report.');
+      Alert.alert(t('common.error'), t('promptDetail.reportError'));
     }
   };
 
@@ -162,7 +204,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     } catch (err: any) {
       // If backend returns 422 -> already reported
       if (err?.response?.status === 422) {
-        Alert.alert('Notice', 'You have already reported this prompt.');
+        Alert.alert(t('common.notice'), t('promptDetail.alreadyReported'));
       } else {
         // Fallback: open modal to allow report
         setReportModalVisible(true);
@@ -171,6 +213,30 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
       setCheckingReport(false);
     }
   };
+
+  const handleUnpublish = async () => {
+      Alert.alert(t('common.confirm'), t('promptDetail.confirmUnpublish'), [
+        { text: t('common.cancel'), style: "cancel" },
+        { text: t('common.delete'), style: "destructive", onPress: async () => {
+          try {
+            await ApiService.unpublishPrompt(promptId);
+            Alert.alert(t('common.success'), t('promptDetail.unpublishSuccess'));
+            navigation.goBack();
+          } catch (e) { Alert.alert(t('common.error'), t('promptDetail.deleteImpossible')); }
+        }}
+      ]);
+    };
+
+    const handleUpdate = async () => {
+      try {
+        await ApiService.updatePublishedPrompt(promptId, {
+          title: promptData.title,
+          description: promptData.description,
+          tags: promptData.tags
+        });
+        Alert.alert(t('common.success'), t('promptDetail.updated'));
+      } catch (e) { Alert.alert(t('common.error'), t('promptDetail.updateFailed')); }
+    };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
@@ -181,8 +247,13 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
-          Prompt Details
+          {t('promptDetail.title')}
         </Text>
+        {isOwner && (
+            <TouchableOpacity onPress={showOwnerMenu} style={styles.iconButton}>
+              <Ionicons name="ellipsis-vertical" size={22} color={theme.text} />
+            </TouchableOpacity>
+          )}
         <TouchableOpacity onPress={handleReportPress} style={styles.iconButton} disabled={checkingReport}>
           {checkingReport ? (
             <ActivityIndicator size="small" color="#FF3B30" />
@@ -195,14 +266,14 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
         
         {/* Title & Description */}
-        <Text style={[styles.title, { color: theme.text }]}>{promptData.title || 'Untitled Prompt'}</Text>
+        <Text style={[styles.title, { color: theme.text }]}>{promptData.title || t('promptDetail.untitled')}</Text>
         {promptData.description ? (
           <Text style={[styles.description, { color: theme.subtext }]}>{promptData.description}</Text>
         ) : null}
 
         {/* Publication Date */}
         <Text style={[styles.dateText, { color: theme.subtext }]}>
-          Published on {formatDate(promptData.created_at)}
+          {t('promptDetail.publishedOn', { date: formatDate(promptData.created_at) })}
         </Text>
 
         {/* --- CREATOR / AUTHOR SECTION --- */}
@@ -229,7 +300,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                   <Text style={[styles.badgeText, { color: '#FFB800' }]}>{promptData.author?.badge || 'Newbie'}</Text>
                 </View>
                 <Text style={[styles.authorLevelText, { color: theme.subtext }]}>
-                  Level {promptData.author?.level || 1}
+                  {t('promptDetail.level', { level: promptData.author?.level || 1 })}
                 </Text>
               </View>
             </View>
@@ -239,11 +310,11 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           <View style={[styles.authorMetricsGrid, { borderTopColor: theme.border }]}>
             <View style={styles.authorMetricItem}>
               <Text style={[styles.authorMetricValue, { color: theme.text }]}>{promptData.author?.total_prompts_created || 0}</Text>
-              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>Prompts Created</Text>
+              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>{t('promptDetail.promptsCreated')}</Text>
             </View>
             <View style={styles.authorMetricItem}>
               <Text style={[styles.authorMetricValue, { color: theme.text }]}>{promptData.author?.exp || 0}</Text>
-              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>XP Points</Text>
+              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>{t('promptDetail.xpPoints')}</Text>
             </View>
           </View>
         </View>
@@ -253,22 +324,22 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Ionicons name="eye-outline" size={18} color={theme.subtext} />
             <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.views || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>Views</Text>
+            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.views')}</Text>
           </View>
           <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Ionicons name="copy-outline" size={18} color={theme.subtext} />
             <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.copies_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>Copies</Text>
+            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.copies')}</Text>
           </View>
           <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Ionicons name="heart-outline" size={18} color={theme.subtext} />
             <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.likes_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>Likes</Text>
+            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.likes')}</Text>
           </View>
           <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <Ionicons name="chatbubble-outline" size={18} color={theme.subtext} />
             <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.comments_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>Comments</Text>
+            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.comments')}</Text>
           </View>
         </View>
 
@@ -285,10 +356,10 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
         {/* --- MAIN TEXT CONTENT CONTENT --- */}
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Prompt Content</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('promptDetail.promptContent')}</Text>
           <TouchableOpacity onPress={handleCopyContent} style={[styles.copyBadgeButton, { backgroundColor: theme.primary }]}>
             <Ionicons name="copy" size={14} color="#FFF" style={{ marginRight: 4 }} />
-            <Text style={styles.copyBadgeText}>Copy</Text>
+            <Text style={styles.copyBadgeText}>{t('common.copy')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -299,7 +370,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         {/* --- RATING CONTAINER --- */}
         <View style={[styles.ratingContainer, { borderColor: theme.border }]}>
           <Text style={[styles.ratingPromptText, { color: theme.text }]}>
-            Average Rating: {promptData.average_rating ?? '0.0'} / 5
+            {t('promptDetail.averageRating', { rating: promptData.average_rating ?? '0.0' })}
           </Text>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) => (
@@ -317,13 +388,13 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         {/* --- COMMENTS SECTION --- */}
         <View style={[styles.commentsSection, { borderTopColor: theme.border }]}>
           <Text style={[styles.sectionTitle, { color: theme.text, marginBottom: 12 }]}>
-            Comments ({comments.length})
+            {t('promptDetail.comments')} ({comments.length})
           </Text>
 
           {/* Comment Input Box */}
           <View style={[styles.commentInputWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
             <TextInput
-              placeholder="Write a comment..."
+              placeholder={t('promptDetail.writeComment')}
               placeholderTextColor={theme.subtext}
               multiline
               maxLength={250}
@@ -357,7 +428,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
             <ActivityIndicator size="small" color={theme.primary} style={{ marginTop: 20 }} />
           ) : comments.length === 0 ? (
             <Text style={[styles.noCommentsText, { color: theme.subtext }]}>
-              No comments yet. Be the first to share your thoughts!
+              {t('promptDetail.noComments')}
             </Text>
           ) : (
             <View style={styles.commentsList}>
@@ -402,8 +473,8 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
             {/* Modal Header */}
             <View style={styles.modalHeader}>
               <View>
-                <Text style={[styles.modalMainTitle, { color: theme.text }]}>Report prompt</Text>
-                <Text style={[styles.modalSub, { color: theme.subtext }]}>Additional details</Text>
+                <Text style={[styles.modalMainTitle, { color: theme.text }]}>{t('promptDetail.reportPrompt')}</Text>
+                <Text style={[styles.modalSub, { color: theme.subtext }]}>{t('promptDetail.additionalDetails')}</Text>
               </View>
               <TouchableOpacity onPress={() => setReportModalVisible(false)} style={styles.closeModalCross}>
                 <Ionicons name="close" size={24} color={theme.text} />
@@ -412,7 +483,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
             {/* Required Field Star Label */}
             <Text style={[styles.fieldLabel, { color: theme.text }]}>
-              Reason <Text style={{ color: '#FF3B30' }}>*</Text>
+              {t('promptDetail.reason')} <Text style={{ color: '#FF3B30' }}>*</Text>
             </Text>
 
             {/* Customized Selection Dropdown menu */}
@@ -425,7 +496,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                 <Text style={{ color: selectedReason ? theme.text : theme.subtext, fontSize: 14 }}>
                   {selectedReason 
                     ? reportReasonsList.find(r => r.value === selectedReason)?.label 
-                    : 'Select a reason…'}
+                    : t('promptDetail.selectReason')}
                 </Text>
                 <Ionicons name={dropdownOpen ? "chevron-up" : "chevron-down"} size={18} color={theme.subtext} />
               </TouchableOpacity>
@@ -458,11 +529,11 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
             {/* Optional Context Field */}
             <Text style={[styles.fieldLabel, { color: theme.text, marginTop: 16 }]}>
-              Additional details <Text style={[styles.optionalText, { color: theme.subtext }]}>(optional)</Text>
+              {t('promptDetail.additionalDetails')} <Text style={[styles.optionalText, { color: theme.subtext }]}>{t('promptDetail.optional')}</Text>
             </Text>
             
             <TextInput
-              placeholder="Provide more context..."
+              placeholder={t('promptDetail.detailsPlaceholder')}
               placeholderTextColor={theme.subtext}
               multiline
               numberOfLines={4}
@@ -483,7 +554,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                 style={[styles.modalCancelBtn, { borderColor: theme.border }]} 
                 onPress={() => setReportModalVisible(false)}
               >
-                <Text style={[styles.modalCancelText, { color: theme.text }]}>Cancel</Text>
+                <Text style={[styles.modalCancelText, { color: theme.text }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               
               <TouchableOpacity 
@@ -494,7 +565,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                 disabled={!selectedReason}
                 onPress={handleSubmitReport}
               >
-                <Text style={styles.modalSubmitText}>Submit report</Text>
+                <Text style={styles.modalSubmitText}>{t('promptDetail.submitReport')}</Text>
               </TouchableOpacity>
             </View>
 

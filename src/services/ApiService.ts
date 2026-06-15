@@ -1,5 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosHeaders, AxiosInstance } from 'axios';
 import { 
   User, 
   Persona, 
@@ -37,7 +37,7 @@ class ApiService {
           this.token = await SecureStore.getItemAsync('userToken');
         }
         if (this.token) {
-          config.headers = config.headers || {};
+          config.headers = config.headers ? AxiosHeaders.from(config.headers) : new AxiosHeaders();
           config.headers.Authorization = `Bearer ${this.token}`;
         }
         return config;
@@ -250,6 +250,7 @@ class ApiService {
     return response.data;
   }
 
+  // title and description
   async generateMeta(text: string): Promise<{ title: string; description: string }> {
     const response = await this.api.post('/prompts/generate-meta', { prompt: text });
     return response.data;

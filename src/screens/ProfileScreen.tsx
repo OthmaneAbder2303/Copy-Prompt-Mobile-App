@@ -19,6 +19,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ApiService from '../services/ApiService'; 
 import { User, Persona } from '../types';
+import { useTranslation } from 'react-i18next';
+import { SupportedLanguage, useLanguage } from '../context/LanguageContext';
 
 type SettingsTab = 'profile' | 'security' | 'notifications' | 'preferences' | 'data' | 'plan';
 
@@ -26,6 +28,8 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const { logout } = useAuth();
   const { theme, isDarkMode, toggleTheme } = useTheme(); 
   const { fetchSubscription } = usePremium();
+  const { language, setLanguage } = useLanguage();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   
   const [loading, setLoading] = useState(false);
@@ -80,12 +84,20 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const [notifTypes, setNotifTypes] = useState({ comments: true, followers: true, ratings: true, copies: true, digest: false });
 
   // --- ÉTATS : PRÉFÉRENCES (LANGUE & THÈME CORRÉLÉ) ---
-  const [language, setLanguage] = useState('fr');
+  const [profileLanguage, setProfileLanguage] = useState<SupportedLanguage>(language);
 
   // --- CHARGEMENT DYNAMIQUE DE TOUS LES ENDPOINTS ---
   useEffect(() => {
     loadBackendData();
   }, []);
+
+  useEffect(() => {
+    if (currentUser?.locale) {
+      setProfileLanguage(currentUser.locale as SupportedLanguage);
+    } else {
+      setProfileLanguage(language);
+    }
+  }, [language, currentUser]);
 
   const loadBackendData = async () => {
     try {
@@ -101,7 +113,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       setBio(profile.bio || '');
       setLocation(profile.location || '');
       setWebsite(profile.website || '');
-      setLanguage(profile.locale || 'fr');
+      setProfileLanguage((profile.locale === 'en' || profile.locale === 'fr') ? profile.locale : language);
 
       // Récupération des préférences de canaux de notification
       setNotifTypes(prev => ({
@@ -156,10 +168,27 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     setSelectedUseCases(prev => prev.includes(useCase) ? prev.filter(u => u !== useCase) : [...prev, useCase]);
   };
 
+  const handleLanguagePreferenceChange = async (nextLanguage: SupportedLanguage) => {
+    setProfileLanguage(nextLanguage); // Mise à jour visuelle immédiate
+    
+    // 1. Mise à jour du contexte global
+    await setLanguage(nextLanguage);
+    
+    // 2. Mise à jour de l'objet utilisateur local si disponible
+    if (currentUser) {
+      const updatedUser = { ...currentUser, locale: nextLanguage };
+      setCurrentUser(updatedUser);
+      await ApiService.updateUserLocalData(updatedUser);
+    }
+    
+    // 3. (Optionnel) Appel API si vous voulez sauvegarder en BDD immédiatement
+    // await ApiService.updateProfile({ locale: nextLanguage }); 
+  };
+
   // --- ENREGISTREMENT MUTABLE DES PROFILS ET CONTEXTES (/contexts) ---
   const handleSaveProfileAndContext = async () => {
-    if (!fullName.trim()) {
-      return Alert.alert('Champs requis', 'Le nom complet ne peut pas être vide.');
+     if (!fullName.trim()) {
+      return Alert.alert(t('common.error'), t('profile.alerts.requiredName'));
     }
     try {
       setLoading(true);
@@ -173,7 +202,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
           bio: bio,
           location: location,
           website: website,
-          locale: language,
+          locale: profileLanguage,
           weekly_digest: notifTypes.digest
         };
         await ApiService.updateUserLocalData(updatedUserPayload);
@@ -200,11 +229,12 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         setUserPersona(newContext);
       }
 
-      Alert.alert('Succès', 'Votre profil complet et vos contextes IA ont été synchronisés avec succès.');
+      await setLanguage(profileLanguage);
+      Alert.alert(t('common.success'), t('profile.alerts.saved'));
       await loadBackendData();
     } catch (err) {
       console.error(err);
-      Alert.alert('Erreur', 'Impossible de sauvegarder les modifications sur l\'API.');
+      Alert.alert(t('common.error'), t('profile.alerts.saveError'));
     } finally {
       setLoading(false);
     }
@@ -213,7 +243,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   // --- PROCESSUS DE SÉCURITÉ ---
   const handleUpdateEmail = async () => {
     if (!newEmail.trim() || !confirmEmailPassword) {
-      return Alert.alert('Champs requis', 'Veuillez remplir le nouvel e-mail et votre mot de passe actuel.');
+      return Alert.alert(t('common.error'), t('profile.alerts.requiredEmail'));
     }
     try {
       setLoading(true);
@@ -225,19 +255,19 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         message: `L'utilisateur souhaite passer de l'adresse ${currentUser?.email} à : ${newEmail}. Mot de passe confirmé.`
       });
 
-      Alert.alert('Demande émise', `Une demande de validation a été transmise aux services de sécurité pour l'adresse ${newEmail}.`);
+      Alert.alert(t('common.success'), t('profile.alerts.emailSubmitted', { email: newEmail }));
       setNewEmail('');
       setConfirmEmailPassword('');
     } catch (err) {
-      Alert.alert('Erreur', 'Le traitement de la demande e-mail a échoué.');
+      Alert.alert(t('common.error'), t('profile.alerts.emailError'));
     } finally {
       setLoading(false);
     }
   };
 
   const handleSavePassword = async () => {
-    if (!currentPassword || !newPassword) return Alert.alert('Erreur', 'Veuillez renseigner les mots de passe.');
-    if (newPassword !== confirmPassword) return Alert.alert('Erreur', 'Les nouveaux mots de passe ne correspondent pas.');
+    if (!currentPassword || !newPassword) return Alert.alert(t('common.error'), t('profile.alerts.passwordRequired'));
+    if (newPassword !== confirmPassword) return Alert.alert(t('common.error'), t('profile.alerts.passwordMismatch'));
     
     try {
       setLoading(true);
@@ -249,12 +279,12 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         message: `Demande d'application d'un nouveau hash pour l'ID utilisateur : ${currentUser?.id}.`
       });
 
-      Alert.alert('Succès', 'Votre mot de passe a été modifié de façon sécurisée.');
+      Alert.alert(t('common.success'), t('profile.alerts.passwordUpdated'));
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err) {
-      Alert.alert('Erreur', 'Échec du changement de mot de passe.');
+      Alert.alert(t('common.error'), t('profile.alerts.passwordError'));
     } finally {
       setLoading(false);
     }
@@ -266,21 +296,21 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       setLoading(true);
       const allPrompts = await ApiService.getCreatedPrompts();
       Alert.alert(
-        'Exportation RGPD', 
-        `Votre export au format ${format} a été généré. Il inclut l'intégralité de vos ${allPrompts?.length || 0} prompts créés et vos ${historyCount} copies historiques.`
+        t('profile.alerts.dataExport'), 
+        t('profile.alerts.dataExportMessage', { format, prompts: allPrompts?.length || 0, history: historyCount })
       );
     } catch (e) {
-      Alert.alert('Erreur', 'Impossible de récupérer vos données pour l\'export.');
+      Alert.alert(t('common.error'), t('profile.alerts.dataExportError'));
     } finally {
       setLoading(false);
     }
   };
 
   const handleLogout = async () => {
-    Alert.alert('Déconnexion', 'Êtes-vous sûr de vouloir vous déconnecter ?', [
-      { text: 'Annuler', style: 'cancel' },
+    Alert.alert(t('profile.logout'), t('profile.alerts.logoutMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
       { 
-        text: 'Se déconnecter', 
+        text: t('profile.logout'), 
         style: 'destructive', 
         onPress: async () => {
           setLoading(true);
@@ -313,7 +343,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>Settings</Text>
+        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('profile.title')}</Text>
         <TouchableOpacity onPress={handleLogout} style={styles.logoutTopButton}>
           <Ionicons name="log-out-outline" size={22} color="#FF3B30" />
         </TouchableOpacity>
@@ -328,10 +358,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             </Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.creatorName, { color: theme.text }]} numberOfLines={1}>{fullName || 'Utilisateur'}</Text>
+            <Text style={[styles.creatorName, { color: theme.text }]} numberOfLines={1}>{fullName || t('profile.defaultName')}</Text>
             <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', marginVertical: 2 }}>
               <Text style={[styles.creatorBadge, { color: theme.primary, backgroundColor: `${theme.primary}15` }]}>
-                {currentUser?.plan === 'FREE' ? 'Free Member' : 'Pro Creator'}
+                {currentUser?.plan === 'FREE' ? t('profile.freeMember') : t('profile.proCreator')}
               </Text>
               {currentUser?.role === 'ADMIN' && (
                 <Text style={[styles.creatorBadge, { color: '#FF9500', backgroundColor: 'rgba(255,149,0,0.1)' }]}>Admin</Text>
@@ -345,27 +375,27 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         <View style={styles.creatorStatsGrid}>
           <View style={styles.creatorStatBox}>
             <Text style={[styles.creatorStatValue, { color: theme.text }]}>{promptsCount}</Text>
-            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>Prompts</Text>
+            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>{t('profile.stats.prompts')}</Text>
           </View>
           <View style={styles.creatorStatBox}>
             <Text style={[styles.creatorStatValue, { color: theme.text }]}>{currentUser?.total_views ?? 0}</Text>
-            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>Vues</Text>
+            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>{t('profile.stats.views')}</Text>
           </View>
           <View style={styles.creatorStatBox}>
             <Text style={[styles.creatorStatValue, { color: theme.text }]}>{currentUser?.prompts_created_today ?? 0}</Text>
-            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>Créés ce jour</Text>
+            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>{t('profile.stats.today')}</Text>
           </View>
           <View style={styles.creatorStatBox}>
             <Text style={[styles.creatorStatValue, { color: theme.text }]}>{historyCount}</Text>
-            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>Copies (Hist.)</Text>
+            <Text style={[styles.creatorStatLabel, { color: theme.subtext }]}>{t('profile.stats.copies')}</Text>
           </View>
         </View>
 
         {/* Barre d'XP basée sur l'activité réelle */}
         <View style={styles.xpContainer}>
           <View style={styles.xpHeaderRow}>
-            <Text style={[styles.xpLevelText, { color: theme.text }]}>Niveau {Math.floor(promptsCount / 5) + 1}</Text>
-            <Text style={[styles.xpProgressText, { color: theme.subtext }]}>{(promptsCount % 5)} / 5 Prompts pour Up</Text>
+            <Text style={[styles.xpLevelText, { color: theme.text }]}>{t('profile.xpLevel', { level: Math.floor(promptsCount / 5) + 1 })}</Text>
+            <Text style={[styles.xpProgressText, { color: theme.subtext }]}>{t('profile.xpProgress', { count: promptsCount % 5 })}</Text>
           </View>
           <View style={[styles.xpProgressBarBg, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.1)' : '#E5E5EA' }]}>
             <View style={[styles.xpProgressBarFill, { backgroundColor: theme.primary, width: `${(promptsCount % 5) * 20}%` }]} />
@@ -377,20 +407,20 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       <View style={styles.tabsMenuContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
           {([
-            { id: 'profile', label: 'Profil' },
-            { id: 'security', label: 'Compte & Sécurité' },
-            { id: 'notifications', label: 'Notifications' },
-            { id: 'preferences', label: 'Préférences' },
-            { id: 'data', label: 'Données RGPD' },
-            { id: 'plan', label: 'Abonnement Stripe' }
-          ] as { id: SettingsTab, label: string }[]).map(tab => (
+            { id: 'profile', labelKey: 'profile.tabs.profile' },
+            { id: 'security', labelKey: 'profile.tabs.security' },
+            { id: 'notifications', labelKey: 'profile.tabs.notifications' },
+            { id: 'preferences', labelKey: 'profile.tabs.preferences' },
+            { id: 'data', labelKey: 'profile.tabs.data' },
+            { id: 'plan', labelKey: 'profile.tabs.plan' }
+          ] as { id: SettingsTab, labelKey: string }[]).map(tab => (
             <TouchableOpacity 
               key={tab.id} 
               style={[styles.tabButton, activeTab === tab.id && { borderBottomColor: theme.primary }]}
               onPress={() => setActiveTab(tab.id)}
             >
               <Text style={[styles.tabButtonText, { color: activeTab === tab.id ? theme.primary : theme.subtext, fontWeight: activeTab === tab.id ? '700' : '500' }]}>
-                {tab.label}
+                {t(tab.labelKey)}
               </Text>
             </TouchableOpacity>
           ))}
@@ -400,46 +430,46 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       {/* --- CONTENU DYNAMIQUE DES ONGLETS --- */}
       {activeTab === 'profile' && (
         <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Informations Publiques</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.publicInfo')}</Text>
           
           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Nom complet</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.fullname')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={fullName} onChangeText={setFullName} />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Nom d'utilisateur (Handle)</Text>
-            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={username} onChangeText={setUsername} placeholder="@nom_utilisateur" />
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.username')}</Text>
+            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={username} onChangeText={setUsername} placeholder={t('profile.placeholders.username')} />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Localisation géographique</Text>
-            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={location} onChangeText={setLocation} placeholder="Ex: Paris, France" />
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.location')}</Text>
+            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={location} onChangeText={setLocation} placeholder={t('profile.placeholders.location')} />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Site Web ou Portfolio</Text>
-            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={website} onChangeText={setWebsite} placeholder="https://monportfolio.com" autoCapitalize="none" />
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.website')}</Text>
+            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={website} onChangeText={setWebsite} placeholder={t('profile.placeholders.website')} autoCapitalize="none" />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Biographie de créateur</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.bio')}</Text>
             <TextInput 
               style={[styles.input, styles.textArea, { color: theme.text, borderColor: theme.border }]} 
               value={bio} onChangeText={setBio} multiline numberOfLines={4} maxLength={500} 
             />
           </View>
 
-          {/* Synchronisation dynamique avec l'endpoint /contexts */}
-          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>Contexte Professionnel (Moteur IA)</Text>
+          {/* Dynamic sync with /contexts endpoint */}
+          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>{t('profile.professionalContext')}</Text>
           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Intitulé du poste / Rôle</Text>
-            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={jobTitle} onChangeText={setJobTitle} placeholder="Ex: MLOps Engineer" />
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.jobTitle')}</Text>
+            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={jobTitle} onChangeText={setJobTitle} placeholder={t('profile.placeholders.jobTitle')} />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Secteur d'activité</Text>
-            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={sector} onChangeText={setSector} placeholder="Ex: Intelligence Artificielle" />
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.industry')}</Text>
+            <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={sector} onChangeText={setSector} placeholder={t('profile.placeholders.industry')} />
 
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Description d'entreprise ou Contexte Général</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.labels.company')}</Text>
             <TextInput 
               style={[styles.input, styles.textArea, { color: theme.text, borderColor: theme.border }]} 
               value={companyDescription} onChangeText={setCompanyDescription} multiline numberOfLines={4} maxLength={1000} 
-              placeholder="Décrivez votre environnement pour adapter les optimisations de prompts..."
+              placeholder={t('profile.placeholders.company')}
             />
           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>Outils de GenAI Favoris</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>{t('profile.favoriteTools')}</Text>
           <View style={styles.tagsContainer}>
             {aiToolsList.map(tool => {
               const isSelected = selectedTools.includes(tool);
@@ -455,7 +485,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             })}
           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>Cas d'usages Principaux</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 20 }]}>{t('profile.primaryUseCases')}</Text>
           <View style={styles.tagsContainer}>
             {useCasesList.map(useCase => {
               const isSelected = selectedUseCases.includes(useCase);
@@ -472,156 +502,156 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
           </View>
 
           <TouchableOpacity style={[styles.primarySaveButton, { backgroundColor: theme.primary, marginTop: 24 }]} onPress={handleSaveProfileAndContext}>
-            <Text style={styles.primarySaveButtonText}>Enregistrer le profil & contexte</Text>
+            <Text style={styles.primarySaveButtonText}>{t('profile.saveProfile')}</Text>
           </TouchableOpacity>
         </View>
       )}
 
       {activeTab === 'security' && (
         <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Adresse e-mail du compte</Text>
-          <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
-            <Text style={[styles.miniText, { color: theme.subtext }]}>Adresse actuelle active : {currentUser?.email}</Text>
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Nouvelle adresse e-mail</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.accountEmail')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
+            <Text style={[styles.miniText, { color: theme.subtext }]}>{t('profile.currentAddress', { email: currentUser?.email })}</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.newEmail')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} value={newEmail} onChangeText={setNewEmail} keyboardType="email-address" autoCapitalize="none" />
             
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Confirmer avec votre mot de passe</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.confirmPassword')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} secureTextEntry value={confirmEmailPassword} onChangeText={setConfirmEmailPassword} />
             
             <TouchableOpacity style={[styles.outlineButton, { borderColor: theme.primary, marginTop: 8 }]} onPress={handleUpdateEmail}>
-              <Text style={[styles.outlineButtonText, { color: theme.primary }]}>Changer l'adresse e-mail</Text>
+              <Text style={[styles.outlineButtonText, { color: theme.primary }]}>{t('profile.changeEmail')}</Text>
             </TouchableOpacity>
-          </View>
+           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 24 }]}>Changement de mot de passe</Text>
-          <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Mot de passe actuel</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 24 }]}>{t('profile.changePassword')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.currentPassword')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} secureTextEntry value={currentPassword} onChangeText={setCurrentPassword} />
             
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Nouveau mot de passe</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.newPassword')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} secureTextEntry value={newPassword} onChangeText={setNewPassword} />
             
-            <Text style={[styles.inputLabel, { color: theme.text }]}>Confirmer le mot de passe</Text>
+            <Text style={[styles.inputLabel, { color: theme.text }]}>{t('profile.confirmNewPassword')}</Text>
             <TextInput style={[styles.input, { color: theme.text, borderColor: theme.border }]} secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
             
             <TouchableOpacity style={[styles.primarySaveButton, { backgroundColor: theme.primary, marginTop: 8 }]} onPress={handleSavePassword}>
-              <Text style={styles.primarySaveButtonText}>Mettre à jour le mot de passe</Text>
+              <Text style={styles.primarySaveButtonText}>{t('profile.updatePassword')}</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      )}
+           </View>
+         </View>
+       )}
 
-      {activeTab === 'notifications' && (
-        <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Flux de notifications</Text>
-          <View style={[styles.card, { backgroundColor: theme.card, paddingVertical: 8 }]}>
-            <Text style={styles.settingsGroupHeader}>Canaux de réception</Text>
-            <View style={styles.settingRow}>
-              <View><Text style={[styles.settingText, { color: theme.text }]}>Notifications par Email</Text></View>
-              <Switch value={notifChannels.email} onValueChange={(v) => setNotifChannels(prev => ({...prev, email: v}))} trackColor={{ true: theme.primary }} />
-            </View>
-            <View style={styles.settingRow}>
-              <View><Text style={[styles.settingText, { color: theme.text }]}>Notifications In-App (Push)</Text></View>
-              <Switch value={notifChannels.inApp} onValueChange={(v) => setNotifChannels(prev => ({...prev, inApp: v}))} trackColor={{ true: theme.primary }} />
-            </View>
+       {activeTab === 'notifications' && (
+         <View style={styles.tabContentBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.notificationFeeds')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card, paddingVertical: 8 }]}>
+            <Text style={styles.settingsGroupHeader}>{t('profile.deliveryChannels')}</Text>
+             <View style={styles.settingRow}>
+               <View><Text style={[styles.settingText, { color: theme.text }]}>{t('profile.emailNotifications')}</Text></View>
+               <Switch value={notifChannels.email} onValueChange={(v) => setNotifChannels(prev => ({...prev, email: v}))} trackColor={{ true: theme.primary }} />
+             </View>
+             <View style={styles.settingRow}>
+               <View><Text style={[styles.settingText, { color: theme.text }]}>{t('profile.inAppNotifications')}</Text></View>
+               <Switch value={notifChannels.inApp} onValueChange={(v) => setNotifChannels(prev => ({...prev, inApp: v}))} trackColor={{ true: theme.primary }} />
+             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.border, marginVertical: 8 }]} />
-            <Text style={styles.settingsGroupHeader}>Événements déclencheurs</Text>
-            
-            {[
-              { key: 'comments', label: 'Commentaires communautaires', desc: 'Lorsqu\'un utilisateur commente vos prompts partagés' },
-              { key: 'followers', label: 'Nouveaux abonnés', desc: 'Lorsqu\'un créateur commence à suivre votre profil' },
-              { key: 'ratings', label: 'Évaluations et Étoiles', desc: 'Lorsqu\'une note est attribuée à vos créations' },
-              { key: 'copies', label: 'Copies de Prompts', desc: 'Lorsque vos prompts sont sauvegardés en bibliothèque tierce' },
-            ].map(item => (
-              <View key={item.key} style={styles.settingRow}>
-                <View style={{ flex: 0.85 }}><Text style={[styles.settingText, { color: theme.text }]}>{item.label}</Text><Text style={styles.inputTip}>{item.desc}</Text></View>
-                <Switch 
-                  value={(notifTypes as any)[item.key]} 
-                  onValueChange={(v) => setNotifTypes(prev => ({...prev, [item.key]: v}))} 
-                  trackColor={{ true: theme.primary }} 
-                />
-              </View>
-            ))}
+             <View style={[styles.divider, { backgroundColor: theme.border, marginVertical: 8 }]} />
+            <Text style={styles.settingsGroupHeader}>{t('profile.triggerEvents')}</Text>
+             
+             {[
+              { key: 'comments', label: 'Community comments', desc: 'When a user comments your shared prompts' },
+              { key: 'followers', label: 'New followers', desc: 'When another creator follows your profile' },
+              { key: 'ratings', label: 'Ratings & stars', desc: 'When a rating is given to your creations' },
+              { key: 'copies', label: 'Prompt copies', desc: 'When your prompts are saved to another library' },
+             ].map(item => (
+               <View key={item.key} style={styles.settingRow}>
+                 <View style={{ flex: 0.85 }}><Text style={[styles.settingText, { color: theme.text }]}>{item.label}</Text><Text style={styles.inputTip}>{item.desc}</Text></View>
+                 <Switch 
+                   value={(notifTypes as any)[item.key]} 
+                   onValueChange={(v) => setNotifTypes(prev => ({...prev, [item.key]: v}))} 
+                   trackColor={{ true: theme.primary }} 
+                 />
+               </View>
+             ))}
 
             <View style={styles.settingRow}>
-              <View style={{ flex: 0.85 }}><Text style={[styles.settingText, { color: theme.text }]}>Digest Hebdomadaire (Laravel)</Text><Text style={styles.inputTip}>Résumé global automatisé par e-mail</Text></View>
+              <View style={{ flex: 0.85 }}><Text style={[styles.settingText, { color: theme.text }]}>{t('profile.weeklyDigest')}</Text><Text style={styles.inputTip}>{t('profile.weeklyDigestDesc')}</Text></View>
               <Switch 
                 value={notifTypes.digest} 
                 onValueChange={(v) => setNotifTypes(prev => ({...prev, digest: v}))} 
                 trackColor={{ true: theme.primary }} 
               />
             </View>
-          </View>
-        </View>
-      )}
+           </View>
+         </View>
+       )}
 
-      {activeTab === 'preferences' && (
-        <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Langue du système</Text>
-          <View style={[styles.card, { backgroundColor: theme.card }]}>
-            <TouchableOpacity style={styles.selectableRow} onPress={() => setLanguage('en')}>
-              <Text style={[styles.settingText, { color: theme.text }]}>🇬🇧 English</Text>
-              {language === 'en' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
-            </TouchableOpacity>
-            <View style={[styles.divider, { backgroundColor: theme.border }]} />
-            <TouchableOpacity style={styles.selectableRow} onPress={() => setLanguage('fr')}>
-              <Text style={[styles.settingText, { color: theme.text }]}>🇫🇷 Français</Text>
-              {language === 'fr' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
-            </TouchableOpacity>
-          </View>
+       {activeTab === 'preferences' && (
+         <View style={styles.tabContentBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.preferences.language')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card }]}>
+             <TouchableOpacity style={styles.selectableRow} onPress={() => handleLanguagePreferenceChange('en')}>
+               <Text style={[styles.settingText, { color: theme.text }]}>English</Text>
+               {profileLanguage === 'en' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+             </TouchableOpacity>
+             <View style={[styles.divider, { backgroundColor: theme.border }]} />
+             <TouchableOpacity style={styles.selectableRow} onPress={() => handleLanguagePreferenceChange('fr')}>
+               <Text style={[styles.settingText, { color: theme.text }]}>Français</Text>
+               {profileLanguage === 'fr' && <Ionicons name="checkmark" size={20} color={theme.primary} />}
+             </TouchableOpacity>
+           </View>
 
-          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 24 }]}>Apparence</Text>
-          <View style={[styles.card, { backgroundColor: theme.card, flexDirection: 'row', padding: 8, gap: 8 }]}>
-            <TouchableOpacity 
-              style={[styles.themeSelectorBox, { borderColor: theme.border, flex: 1 }, !isDarkMode && { backgroundColor: theme.primary, borderColor: theme.primary }]}
-              onPress={!isDarkMode ? undefined : toggleTheme}
-            >
-              <Text style={[styles.themeSelectorText, { color: !isDarkMode ? '#FFF' : theme.text }]}>Mode Clair</Text>
-            </TouchableOpacity>
-            <TouchableOpacity 
-              style={[styles.themeSelectorBox, { borderColor: theme.border, flex: 1 }, isDarkMode && { backgroundColor: theme.primary, borderColor: theme.primary }]}
-              onPress={isDarkMode ? undefined : toggleTheme}
-            >
-              <Text style={[styles.themeSelectorText, { color: isDarkMode ? '#FFF' : theme.text }]}>Mode Sombre</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
+          <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 24 }]}>{t('profile.preferences.appearance')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card, flexDirection: 'row', padding: 8, gap: 8 }]}>
+             <TouchableOpacity 
+               style={[styles.themeSelectorBox, { borderColor: theme.border, flex: 1 }, !isDarkMode && { backgroundColor: theme.primary, borderColor: theme.primary }]}
+               onPress={!isDarkMode ? undefined : toggleTheme}
+             >
+               <Text style={[styles.themeSelectorText, { color: !isDarkMode ? '#FFF' : theme.text }]}>{t('profile.preferences.light')}</Text>
+             </TouchableOpacity>
+             <TouchableOpacity 
+               style={[styles.themeSelectorBox, { borderColor: theme.border, flex: 1 }, isDarkMode && { backgroundColor: theme.primary, borderColor: theme.primary }]}
+               onPress={isDarkMode ? undefined : toggleTheme}
+             >
+               <Text style={[styles.themeSelectorText, { color: isDarkMode ? '#FFF' : theme.text }]}>{t('profile.preferences.dark')}</Text>
+             </TouchableOpacity>
+           </View>
+         </View>
+       )}
 
-      {activeTab === 'data' && (
-        <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Gestion RGPD & Exportations</Text>
+       {activeTab === 'data' && (
+         <View style={styles.tabContentBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.tabs.data')}</Text>
           <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>
-            Téléchargez une copie complète et structurée de vos données stockées sur nos serveurs.
+            {t('profile.dataSubtitle')}
           </Text>
-          <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
+           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, gap: 12 }]}>
             <TouchableOpacity style={[styles.socialRowButton, { borderColor: theme.border }]} onPress={() => handleExportData('JSON')}>
               <Ionicons name="document-text-outline" size={18} color={theme.text} />
-              <Text style={[styles.socialButtonText, { color: theme.text }]}>Exporter la base au format JSON</Text>
+              <Text style={[styles.socialButtonText, { color: theme.text }]}>{t('profile.exportJson')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.socialRowButton, { borderColor: theme.border }]} onPress={() => handleExportData('CSV')}>
               <Ionicons name="grid-outline" size={18} color={theme.text} />
-              <Text style={[styles.socialButtonText, { color: theme.text }]}>Exporter la base au format CSV</Text>
+              <Text style={[styles.socialButtonText, { color: theme.text }]}>{t('profile.exportCsv')}</Text>
             </TouchableOpacity>
-          </View>
-        </View>
-      )}
+           </View>
+         </View>
+       )}
 
-      {activeTab === 'plan' && (
-        <View style={styles.tabContentBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>État de l'abonnement</Text>
-          <View style={[styles.card, { backgroundColor: theme.card, padding: 16, marginBottom: 16 }]}>
-            <Text style={[styles.inputLabel, { color: theme.subtext }]}>Formule de compte actuelle</Text>
+       {activeTab === 'plan' && (
+         <View style={styles.tabContentBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('profile.subscriptionStatus')}</Text>
+           <View style={[styles.card, { backgroundColor: theme.card, padding: 16, marginBottom: 16 }]}>
+            <Text style={[styles.inputLabel, { color: theme.subtext }]}>{t('profile.currentPlan')}</Text>
             <Text style={[styles.userName, { color: theme.text, fontSize: 22, marginTop: 4, fontWeight: '700' }]}>
-              {currentUser?.plan === 'FREE' ? 'Plan Gratuit' : 'Formule Pro / Créateur'}
+              {currentUser?.plan === 'FREE' ? t('profile.freePlan') : t('profile.proPlan')}
             </Text>
             <Text style={[styles.miniText, { color: theme.subtext, marginTop: 4 }]}>
-              Statut Stripe : {currentUser?.subscription_status === 'active' ? 'Abonnement Actif' : 'Aucun prélèvement en cours'}
+              {t('profile.stripeStatus', { status: currentUser?.subscription_status === 'active' ? t('profile.activeSubscription') : t('profile.noActiveBilling') })}
             </Text>
-          </View>
-        </View>
-      )}
+           </View>
+         </View>
+       )}
     </ScrollView>
   );
 }

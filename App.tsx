@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets, SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
 
 // Import des Contextes
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -26,6 +27,7 @@ import HistoryScreen from './src/screens/HistoryScreen';
 import PromptDetailScreen from './src/screens/PromptDetailScreen'; 
 import AnalyticsScreen from './src/screens/AnalyticsScreen';
 import ReleaseNotesScreen from './src/screens/ReleaseNotesScreen';
+import { LanguageProvider } from './src/context/LanguageContext';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -36,13 +38,14 @@ const Tab = createBottomTabNavigator();
 function CustomTabBar({ state, descriptors, navigation }: any) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
 
-  const navIcons: Record<string, { icon: any; iconOutline: any; label: string }> = {
-    PromptEnhancer: { label: 'Améliorer', icon: 'color-wand', iconOutline: 'color-wand-outline' },
-    Library: { label: 'Biblio', icon: 'folder-open', iconOutline: 'folder-open-outline' },
-    Discover: { label: 'Discover', icon: 'repeat', iconOutline: 'repeat-outline' },
-    Personas: { label: 'Context', icon: 'people', iconOutline: 'people-outline' },
-    Profile: { label: 'Profil', icon: 'person', iconOutline: 'person-outline' },
+  const navIcons: Record<string, { icon: any; iconOutline: any; labelKey: string }> = {
+    PromptEnhancer: { labelKey: 'nav.enhancer', icon: 'color-wand', iconOutline: 'color-wand-outline' },
+    Library: { labelKey: 'nav.library', icon: 'folder-open', iconOutline: 'folder-open-outline' },
+    Discover: { labelKey: 'nav.discover', icon: 'repeat', iconOutline: 'repeat-outline' },
+    Personas: { labelKey: 'nav.context', icon: 'people', iconOutline: 'people-outline' },
+    Profile: { labelKey: 'nav.profile', icon: 'person', iconOutline: 'person-outline' },
   };
 
   return (
@@ -61,7 +64,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         }
 
         const isFocused = state.index === index;
-        const config = navIcons[route.name] || { label: route.name, icon: 'square', iconOutline: 'square-outline' };
+        const config = navIcons[route.name] || { labelKey: route.name, icon: 'square', iconOutline: 'square-outline' };
 
         const onPress = () => {
           const event = navigation.emit({
@@ -71,7 +74,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
           });
 
           if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate({ name: route.name, merge: true });
+            navigation.navigate( route.name, { merge: true });
           }
         };
 
@@ -91,7 +94,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
               styles.tabLabel, 
               { color: isFocused ? theme.primary : theme.subtext }
             ]} numberOfLines={1}>
-              {config.label}
+              {t(config.labelKey)}
             </Text>
           </TouchableOpacity>
         );
@@ -105,7 +108,8 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
  */
 function MainTabNavigator() {
   return (
-    <Tab.Navigator 
+    <Tab.Navigator
+      id="MainTabs"
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
       initialRouteName="Onboarding"
@@ -159,7 +163,7 @@ function NavigationSwitch() {
 
   return (
     <NavigationContainer theme={navigationTheme}>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Navigator id="RootStack" screenOptions={{ headerShown: false }}>
         {user ? (
           <>
             <Stack.Screen name="MainTabs" component={MainTabNavigator} />
@@ -183,17 +187,19 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider> 
-        <AuthProvider>
-          <OptimizationProvider>
-            <PersonasProvider>
-              <FavoritesProvider>
-                <PremiumProvider>
-                  <NavigationSwitch />
-                </PremiumProvider>
-              </FavoritesProvider>
-            </PersonasProvider>
-          </OptimizationProvider>
-        </AuthProvider>
+        <LanguageProvider> 
+          <AuthProvider>
+            <OptimizationProvider>
+              <PersonasProvider>
+                <FavoritesProvider>
+                  <PremiumProvider>
+                    <NavigationSwitch />
+                  </PremiumProvider>
+                </FavoritesProvider>
+              </PersonasProvider>
+            </OptimizationProvider>
+          </AuthProvider>
+        </LanguageProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

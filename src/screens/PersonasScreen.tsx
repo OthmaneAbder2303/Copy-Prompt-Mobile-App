@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ApiService from '../services/ApiService';
 import { Persona } from '../types';
+import { useTranslation } from 'react-i18next';
 
 // Contenu enrichi sous forme de véritables invites pour s'aligner sur la structure de l'API
 const DEFAULT_PERSONAS: Persona[] = [
@@ -80,6 +81,7 @@ const DEFAULT_PERSONAS: Persona[] = [
 export default function PersonasScreen({ navigation }: { navigation: any }) {
   const { theme, isDarkMode } = useTheme(); 
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
 
   const [allPersonas, setAllPersonas] = useState<Persona[]>(DEFAULT_PERSONAS);
   const [loading, setLoading] = useState<boolean>(true);
@@ -259,7 +261,7 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
       closeAndResetModal();
       await loadPersonas();
     } catch (error) {
-      Alert.alert('Erreur', 'Sauvegarde échouée.');
+      Alert.alert(t('common.error'), t('personas.alerts.saveFailed'));
     }
   };
 
@@ -286,14 +288,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
       closeAndResetModal();
       await loadPersonas();
     } catch (error) {
-      Alert.alert('Erreur', 'Modification échouée.');
+      Alert.alert(t('common.error'), t('personas.alerts.updateFailed'));
     }
   };
 
   const handleDeletePersona = (id: string, name: string) => {
-    Alert.alert('Suppression', `Supprimer définitivement "${name}" ?`, [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Supprimer', style: 'destructive', onPress: async () => {
+    Alert.alert(t('personas.alerts.deleteTitle'), t('personas.alerts.deleteMessage', { name }), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.delete'), style: 'destructive', onPress: async () => {
           await ApiService.deletePersona(id);
           await loadPersonas();
         }
@@ -311,7 +313,7 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
       return (
         <View style={styles.errorBanner}>
           <Ionicons name="alert-circle" size={16} color="#FF3B30" />
-          <Text style={styles.errorText}>Please answer this question before continuing.</Text>
+          <Text style={styles.errorText}>{t('personas.validation')}</Text>
         </View>
       );
     }
@@ -323,15 +325,15 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
       case 1:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What's your name or alias?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.name')}</Text>
             {renderValidationError()}
-            <TextInput placeholder="Type your name..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.step1_name} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, step1_name: v }); }} />
+            <TextInput placeholder={t('personas.fields.namePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.step1_name} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, step1_name: v }); }} />
           </View>
         );
       case 2:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What's your primary role or profession?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.role')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Professional', 'Student', 'Entrepreneur', 'Researcher'].map(r => (
@@ -340,14 +342,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one, or type your own below:</Text>
-            <TextInput placeholder="Or type your role..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customRole} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customRole: v, step2_role: '' }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectOne')}</Text>
+            <TextInput placeholder={t('personas.fields.rolePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customRole} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customRole: v, step2_role: '' }); }} />
           </View>
         );
       case 3:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>Which industry do you work in?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.industry')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Technology', 'Healthcare', 'Finance', 'Education', 'Marketing', 'E-commerce', 'Consulting', 'Creative Arts'].map(i => (
@@ -356,14 +358,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one, or type your own below:</Text>
-            <TextInput placeholder="Or type your industry..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customIndustry} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customIndustry: v, step3_industry: '' }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectOne')}</Text>
+            <TextInput placeholder={t('personas.fields.industryPlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customIndustry} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customIndustry: v, step3_industry: '' }); }} />
           </View>
         );
       case 4:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What's your experience level?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.experience')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Beginner (0-2 years)', 'Intermediate (3-5 years)', 'Senior (6-10 years)', 'Expert (10+ years)'].map(e => (
@@ -372,14 +374,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one, or type your own below:</Text>
-            <TextInput placeholder="Or type your experience..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customExperience} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customExperience: v, step4_experience: '' }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectOne')}</Text>
+            <TextInput placeholder={t('personas.fields.experiencePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customExperience} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customExperience: v, step4_experience: '' }); }} />
           </View>
         );
       case 5:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What are your main goals when using AI?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.goals')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Learning new skills', 'Building products', 'Creating content', 'Research & analysis', 'Problem solving', 'Automating tasks'].map(g => (
@@ -388,14 +390,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one or more, or type your own below:</Text>
-            <TextInput placeholder="Or type another goal..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customGoal} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customGoal: v }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectMany')}</Text>
+            <TextInput placeholder={t('personas.fields.goalPlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customGoal} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customGoal: v }); }} />
           </View>
         );
       case 6:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>Who is your typical target audience?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.audience')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Technical team', 'Executives & leadership', 'General public', 'Students & learners', 'Clients & customers', 'Cross-functional teams'].map(t => (
@@ -404,14 +406,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one or more, or type your own below:</Text>
-            <TextInput placeholder="Or type target audience..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customAudience} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customAudience: v }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectMany')}</Text>
+            <TextInput placeholder={t('personas.fields.audiencePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customAudience} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customAudience: v }); }} />
           </View>
         );
       case 7:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What communication style do you prefer?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.style')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Formal & professional', 'Casual & friendly', 'Technical & precise', 'Creative & expressive', 'Data-driven & analytical'].map(s => (
@@ -420,14 +422,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one or more, or type your own below:</Text>
-            <TextInput placeholder="Or type communication style..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customStyle} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customStyle: v }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectMany')}</Text>
+            <TextInput placeholder={t('personas.fields.stylePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customStyle} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customStyle: v }); }} />
           </View>
         );
       case 8:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>How does the ideal result look like?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.result')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Fully understand the topic', 'Receive a concrete solution', 'Having multiple outcomes to compare'].map(o => (
@@ -436,14 +438,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one, or type your own below:</Text>
-            <TextInput placeholder="Or type ideal result..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customResult} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customResult: v, step8_result: '' }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectOne')}</Text>
+            <TextInput placeholder={t('personas.fields.resultPlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customResult} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customResult: v, step8_result: '' }); }} />
           </View>
         );
       case 9:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>What constraints do you typically face?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.constraints')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Tight deadlines', 'Limited budget', 'Regulatory compliance', 'Technical debt', 'Small team size', 'Scaling challenges'].map(c => (
@@ -452,14 +454,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one or more, or type your own below:</Text>
-            <TextInput placeholder="Or type constraints..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customConstraint} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customConstraint: v }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectMany')}</Text>
+            <TextInput placeholder={t('personas.fields.constraintPlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customConstraint} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customConstraint: v }); }} />
           </View>
         );
       case 10:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text }]}>How do you prefer AI outputs to be structured?</Text>
+            <Text style={[styles.questionText, { color: theme.text }]}>{t('personas.steps.structure')}</Text>
             {renderValidationError()}
             <View style={styles.optionsGrid}>
               {['Detailed & comprehensive', 'Concise & actionable', 'Structured with sections', 'Step-by-step guides', 'With examples & templates', 'Executive summary format'].map(st => (
@@ -468,23 +470,23 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.subLabel, { color: theme.subtext }]}>Select one or more, or type your own below:</Text>
-            <TextInput placeholder="Or type structural preference..." placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customStructure} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customStructure: v }); }} />
+            <Text style={[styles.subLabel, { color: theme.subtext }]}>{t('personas.fields.selectMany')}</Text>
+            <TextInput placeholder={t('personas.fields.structurePlaceholder')} placeholderTextColor={theme.subtext} style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={answers.customStructure} onChangeText={(v) => { setShowValidationError(false); setAnswers({ ...answers, customStructure: v }); }} />
           </View>
         );
       case 11:
         return (
           <View style={styles.stepBlock}>
-            <Text style={[styles.questionText, { color: theme.text, marginBottom: 2 }]}>Review & save</Text>
-            <Text style={{ color: theme.subtext, fontSize: 13, marginBottom: 12 }}>Your context was generated from your answers. Feel free to edit it.</Text>
+            <Text style={[styles.questionText, { color: theme.text, marginBottom: 2 }]}>{t('personas.steps.review')}</Text>
+            <Text style={{ color: theme.subtext, fontSize: 13, marginBottom: 12 }}>{t('personas.steps.reviewHint')}</Text>
 
-            <Text style={[styles.fieldLabel, { color: theme.text }]}>Title *</Text>
+            <Text style={[styles.fieldLabel, { color: theme.text }]}>{t('personas.fields.title')}</Text>
             <TextInput style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={finalTitle} onChangeText={setFinalTitle} />
 
-            <Text style={[styles.fieldLabel, { color: theme.text }]}>Description</Text>
+            <Text style={[styles.fieldLabel, { color: theme.text }]}>{t('personas.fields.description')}</Text>
             <TextInput style={[styles.inputField, { color: theme.text, borderColor: theme.border }]} value={finalDescription} onChangeText={setFinalDescription} />
 
-            <Text style={[styles.fieldLabel, { color: theme.text }]}>Category</Text>
+            <Text style={[styles.fieldLabel, { color: theme.text }]}>{t('personas.fields.category')}</Text>
             <View style={styles.categoryRow}>
               {['professional', 'personal', 'creative', 'technical'].map(cat => (
                 <TouchableOpacity key={cat} style={[styles.catBadge, { backgroundColor: finalCategory === cat ? theme.primary : theme.border }]} onPress={() => setFinalCategory(cat)}>
@@ -493,7 +495,7 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
               ))}
             </View>
 
-            <Text style={[styles.fieldLabel, { color: theme.text }]}>Context content * ({finalContent.length} / 5000)</Text>
+            <Text style={[styles.fieldLabel, { color: theme.text }]}>{t('personas.fields.content', { count: finalContent.length })}</Text>
             <TextInput multiline numberOfLines={8} style={[styles.inputField, styles.textAreaField, { color: theme.text, borderColor: theme.border }]} value={finalContent} onChangeText={setFinalContent} maxLength={5000} />
           </View>
         );
@@ -504,17 +506,17 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
     <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top + 10 }]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} backgroundColor="transparent" translucent />
 
-      <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
+      <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}><Ionicons name="arrow-back" size={24} color={theme.text} /></TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>My Contexts</Text>
-        <TouchableOpacity onPress={() => setCreationModalVisible(true)} style={styles.addButton}><Ionicons name="add" size={24} color={theme.primary} /></TouchableOpacity>
+        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('personas.title')}</Text>
+        <TouchableOpacity onPress={() => setCreationModalVisible(true)} style={styles.addButton}><Ionicons name="add" size={24} color={theme.text} /></TouchableOpacity>
       </View>
 
       <View style={styles.filterWrapper}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
           {filterTabs.map((tab) => (
             <TouchableOpacity key={tab} style={[styles.filterTabBtn, { backgroundColor: theme.border }, selectedFilter === tab && { backgroundColor: theme.primary }]} onPress={() => setSelectedFilter(tab)}>
-              <Text style={[styles.filterTabText, { color: theme.text }, selectedFilter === tab && { color: '#FFF', fontWeight: '700' }]}>{tab}</Text>
+              <Text style={[styles.filterTabText, { color: theme.text }, selectedFilter === tab && { color: '#FFF', fontWeight: '700' }]}>{t(`personas.filters.${tab.toLowerCase()}`)}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -539,9 +541,9 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                     <View style={styles.personaInfo}>
                       <View style={styles.nameRow}>
                         <Text style={[styles.personaName, { color: theme.text }]}>{persona.title}</Text>
-                        {isDefault && <View style={[styles.defaultBadge, { backgroundColor: theme.primary }]}><Text style={styles.defaultBadgeText}>Default</Text></View>}
+                        {isDefault && <View style={[styles.defaultBadge, { backgroundColor: theme.primary }]}><Text style={styles.defaultBadgeText}>{t('personas.default')}</Text></View>}
                       </View>
-                      <Text style={[styles.personaSubtitle, { color: theme.subtext }]} numberOfLines={1}>{persona.description || 'No description available'}</Text>
+                      <Text style={[styles.personaSubtitle, { color: theme.subtext }]} numberOfLines={1}>{persona.description || t('personas.noDescription')}</Text>
                       <View style={[styles.categoryBadge, { backgroundColor: isDarkMode ? '#222' : '#E5E5EA' }]}>
                         <Text style={[styles.categoryBadgeText, { color: theme.text }]}>{persona.category}</Text>
                       </View>
@@ -564,7 +566,7 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
                   {/* Accordéon extensible pour voir les détails et prompts du Contexte */}
                   {isExpanded && (
                     <View style={[styles.detailsContainer, { borderTopColor: theme.border }]}>
-                      <Text style={[styles.detailsTitle, { color: theme.text }]}>System Prompt Prompt Content :</Text>
+                      <Text style={[styles.detailsTitle, { color: theme.text }]}>{t('personas.systemPrompt')}</Text>
                       <Text style={[styles.detailsBody, { color: theme.subtext }]}>{persona.content}</Text>
                     </View>
                   )}
@@ -595,14 +597,14 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
             <View style={styles.modalActions}>
               {currentStep > 1 && currentStep <= 10 && (
                 <TouchableOpacity style={[styles.modalBtn, { backgroundColor: theme.border }]} onPress={handleBack}>
-                  <Text style={{ color: theme.text, fontWeight: '600' }}>← Back</Text>
+                  <Text style={{ color: theme.text, fontWeight: '600' }}>{t('personas.back')}</Text>
                 </TouchableOpacity>
               )}
               <TouchableOpacity style={[styles.modalBtn, { backgroundColor: 'transparent' }]} onPress={closeAndResetModal}>
-                <Text style={{ color: '#FF3B30', fontWeight: '500' }}>Annuler</Text>
+                <Text style={{ color: '#FF3B30', fontWeight: '500' }}>{t('personas.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.modalBtn, { backgroundColor: theme.primary }]} onPress={currentStep <= 10 ? handleNext : (isEditMode ? handleUpdateCustomPersona : handleCreateCustomPersona)}>
-                <Text style={{ color: '#FFF', fontWeight: '600' }}>{currentStep <= 10 ? 'Next →' : 'Review & Save'}</Text>
+                <Text style={{ color: '#FFF', fontWeight: '600' }}>{currentStep <= 10 ? t('personas.next') : t('personas.reviewSave')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -615,7 +617,7 @@ export default function PersonasScreen({ navigation }: { navigation: any }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   loaderContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 0 },
   backButton: { padding: 4, width: 32 },
   addButton: { padding: 4, width: 32, alignItems: 'flex-end' },
   mainTitle: { fontSize: 18, fontWeight: '700' },
