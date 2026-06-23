@@ -211,3 +211,55 @@ export interface PaginatedResponse<T> {
   limit: number;
   hasMore: boolean;
 }
+
+// Explore prompts / Explore API types
+export interface ExplorePromptAuthor {
+  id: number;
+  name: string;
+  username: string;
+  avatar_url: string | null;
+  plan: string;                      // 'CREATOR' | 'PRO' | …
+  total_prompts_created: number;
+  bio: string | null;
+  exp: number;
+  level: number;
+  badge: string;
+}
+
+export interface ExplorePrompt {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  category: string;                  // 'IMAGE_GENERATION' | 'CODE_GENERATION' | 'GENERAL_CHAT' | 'VIDEO_GENERATION'
+  tags: string[];
+  language: string;
+  score: number;
+  is_public: boolean;
+  is_published: boolean;
+  author_id: number;
+  folder_id: string | null;
+  shared_prompt_id: string | null;
+  author: ExplorePromptAuthor;
+  copies_count: number;
+  likes_count: number;
+  comments_count: number;
+  views: number;
+  average_rating: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExplorePromptsResponse {
+  prompts: ExplorePrompt[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+export interface ExplorePromptsParams {
+  category?: string;   // 'IMAGE_GENERATION' | 'CODE_GENERATION' | 'GENERAL_CHAT' | 'VIDEO_GENERATION'
+  search?: string;
+  page?: number;
+  per_page?: number;
+}

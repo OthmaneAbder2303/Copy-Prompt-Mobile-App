@@ -6,7 +6,7 @@ module.exports = function (api) {
       "nativewind/babel",
     ],
     plugins: [
-      "react-native-reanimated/plugin", // <-- OBLIGATOIRE
+      "react-native-reanimated/plugin", // <-- OBLIGATOIRE et doit être en dernier
     ],
   };
 };

@@ -11,21 +11,26 @@ import {
   Share,
   ActivityIndicator,
 } from 'react-native';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import ApiService from '../services/ApiService';
-import { CommunityPrompt } from '../types';
+import ApiService from '../../services/ApiService';
+import { ExplorePrompt } from '../../types';
 import { useTranslation } from 'react-i18next';
+
+// Nombre de résultats chargés par requête (pas de pagination/scroll infini :
+// on charge directement un lot large de résultats).
+const PER_PAGE = 50;
 
 export default function DiscoverScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation();
 
-  // États pour stocker les prompts typés
-  const [prompts, setPrompts] = useState<CommunityPrompt[]>([]);
+  // États pour stocker les prompts typés selon la réponse réelle de /prompts/explore
+  const [prompts, setPrompts] = useState<ExplorePrompt[]>([]);
+  const [total, setTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   
@@ -47,36 +52,33 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
     { id: 'OTHER', labelKey: 'categories.other' },
   ];
 
-  // Fonction de récupération des données connectée à l'ApiService
+  // Fonction de récupération des données connectée à l'ApiService (/prompts/explore)
   const fetchCommunityData = async (isRefreshing = false) => {
     if (isRefreshing) setRefreshing(true);
     else setLoading(true);
 
     try {
-      const filters: { category?: string; search?: string } = {};
-      
+      const params: { category?: string; search?: string; page?: number; per_page?: number } = {
+        page: 1,
+        per_page: PER_PAGE,
+      };
+
       if (selectedCategory !== 'All') {
-        filters.category = selectedCategory;
+        params.category = selectedCategory;
       }
       if (searchQuery.trim() !== '') {
-        filters.search = searchQuery.trim();
+        params.search = searchQuery.trim();
       }
 
-      const response = await ApiService.getCommunityPrompts(filters);
-      
-      // Gestion de la structure de réponse (paginée ou tableau brut)
-      if (response && Array.isArray(response)) {
-        setPrompts(response);
-      } else if (response && response.items && Array.isArray(response.items)) {
-        setPrompts(response.items);
-      } else if (response && response.data && Array.isArray(response.data)) {
-        // Au cas où Laravel renvoie une pagination standard de type LengthAwarePaginator
-        setPrompts(response.data);
-      } else {
-        setPrompts([]);
-      }
+      // La réponse de /prompts/explore a la forme : { prompts, total, page, per_page }
+      const response = await ApiService.getCommunityPrompts(params);
+
+      setPrompts(Array.isArray(response?.prompts) ? response.prompts : []);
+      setTotal(typeof response?.total === 'number' ? response.total : 0);
     } catch (error) {
       console.error('Erreur lors du chargement des prompts publics:', error);
+      setPrompts([]);
+      setTotal(0);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -88,8 +90,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
     fetchCommunityData();
   }, [selectedCategory]);
 
-  const handleCopy = async (item: CommunityPrompt) => {
-    // Utilise 'content' (requis dans l'API) ou retombe sur 'description'
+  const handleCopy = async (item: ExplorePrompt) => {
     const textToCopy = item.content || item.description || '';
     await Clipboard.setStringAsync(textToCopy);
     
@@ -99,7 +100,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
       
       // Incrémentation locale et visuelle immédiate du compteur
       setPrompts(prev => 
-        prev.map(p => p.id === item.id ? { ...p, copies: (p.copies || 0) + 1 } : p)
+        prev.map(p => p.id === item.id ? { ...p, copies_count: (p.copies_count || 0) + 1 } : p)
       );
       Alert.alert(t('common.success'), t('discover.copySuccessClipboard'));
     } catch (error) {
@@ -107,7 +108,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
     }
   };
 
-  const handleSave = async (item: CommunityPrompt) => {
+  const handleSave = async (item: ExplorePrompt) => {
     try {
       // Sauvegarde dans la bibliothèque globale (folder_id = null)
       await ApiService.savePromptToLibrary(item.id.toString(), null);
@@ -118,15 +119,15 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
   };
 
   return (
-    <View style={[styles.mainContainer, { backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }]}>
+    <View className="flex-1" style={{ backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }}>
       
       {/* En-tête de navigation */}
-      <View style={styles.headerRow}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+      <View className="flex-row justify-between items-center px-5 mb-2">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2">
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('discover.title')}</Text>
-        <View style={{ width: 24 }} />
+        <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('discover.title')}</Text>
+        <View className="w-6" />
       </View>
 
       <FlatList
@@ -136,15 +137,11 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         refreshing={refreshing}
         onRefresh={() => fetchCommunityData(true)}
         contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-        ListEmptyComponent={
-          !loading ? (
-            <View style={styles.emptyContainer}>
-              <Text style={[styles.emptyText, { color: theme.subtext }]}>
-                {t('discover.empty')}
-              </Text>
+        ListEmptyComponent={!loading ? (
+            <View className="p-10 items-center">
+              <Text className="text-sm text-center" style={{ color: theme.subtext }}>{t('discover.empty')}</Text>
             </View>
-          ) : null
-        }
+          ) : null}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
@@ -153,17 +150,9 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
             </Text>
 
             {/* Barre de recherche */}
-            <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <View className="flex-row items-center rounded-lg px-3 h-11 mb-4" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
               <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
-              <TextInput
-                placeholder={t('discover.search')}
-                placeholderTextColor={theme.subtext}
-                style={[styles.searchInput, { color: theme.text }]}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onSubmitEditing={() => fetchCommunityData()}
-                returnKeyType="search"
-              />
+              <TextInput placeholder={t('discover.search')} placeholderTextColor={theme.subtext} className="flex-1 text-sm" style={{ color: theme.text }} value={searchQuery} onChangeText={setSearchQuery} onSubmitEditing={() => fetchCommunityData()} returnKeyType="search" />
               {searchQuery.length > 0 && (
                 <TouchableOpacity onPress={() => { setSearchQuery(''); setSelectedCategory('All'); }}>
                   <Ionicons name="close-circle" size={16} color={theme.subtext} />
@@ -202,7 +191,9 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
             />
 
             <View style={styles.metaInfoRow}>
-              <Text style={[styles.countIndicator, { color: theme.subtext }]}>{prompts.length} {t('common.prompts')}</Text>
+              <Text style={[styles.countIndicator, { color: theme.subtext }]}>
+                {prompts.length}{total > prompts.length ? ` / ${total}` : ''} {t('common.prompts')}
+              </Text>
               <Text style={[styles.sortIndicator, { color: theme.subtext }]}>{t('discover.sortedBy')} <Text style={{ fontWeight: '600', color: theme.text }}>{t('discover.newest')}</Text></Text>
             </View>
 
@@ -212,14 +203,14 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         renderItem={({ item }) => (
           <TouchableOpacity
             activeOpacity={0.9}
-            onPress={() => navigation.navigate('PromptDetail', { prompt: item })}
+            onPress={() => navigation.navigate('PromptDetail', { promptItem: item })}
           >
             <View style={[styles.promptCard, { backgroundColor: theme.card, borderColor: theme.border }]}> 
               {/* Ligne Meta : Auteur et Date */}
               <View style={styles.metaRow}>
                 <View style={styles.authorBadge}>
                   <Text style={[styles.authorName, { color: theme.text }]}>
-                    {item.user?.name || item.author || t('common.anonymous')}
+                    {item.author?.name || t('common.anonymous')}
                   </Text>
                 </View>
                 <Text style={[styles.dateText, { color: theme.subtext }]}>
@@ -244,17 +235,17 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 </View>
               )}
 
-              {/* Compteurs de vote et copies */}
+              {/* Compteurs de note et copies */}
               <View style={styles.statsRow}>
                 <View style={styles.statItem}>
                   <Ionicons name="star" size={14} color="#FFB800" />
                   <Text style={[styles.statValue, { color: theme.text }]}>
-                    {typeof item.rating === 'number' ? item.rating.toFixed(1) : '0.0'}
+                    {typeof item.average_rating === 'number' ? item.average_rating.toFixed(1) : '0.0'}
                   </Text>
                 </View>
                 <View style={styles.statItem}>
                   <Text style={[styles.statValue, { color: theme.text }]}>
-                    {item.copies || 0} <Text style={{ color: theme.subtext, fontWeight: '400' }}>{t('discover.copySingular')}</Text>
+                    {item.copies_count || 0} <Text style={{ color: theme.subtext, fontWeight: '400' }}>{t('discover.copySingular')}</Text>
                   </Text>
                 </View>
               </View>
@@ -292,15 +283,9 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 }
 
 const styles = StyleSheet.create({
-  mainContainer: { flex: 1 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 10 },
-  backButton: { padding: 4 },
-  mainTitle: { fontSize: 18, fontWeight: '700' },
   headerBlock: { paddingHorizontal: 20, marginTop: 10 },
   sectionTitle: { fontSize: 24, fontWeight: '800', marginBottom: 8 },
   sectionSubtitle: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
-  searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, borderWidth: 1, paddingHorizontal: 12, height: 44, marginBottom: 20 },
-  searchInput: { flex: 1, fontSize: 14 },
   filterLabel: { fontSize: 16, fontWeight: '700', marginBottom: 10 },
   categoryList: { marginBottom: 16, marginHorizontal: -20, paddingHorizontal: 20 },
   categoryChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, marginRight: 8, height: 38, justifyContent: 'center' },
@@ -308,8 +293,6 @@ const styles = StyleSheet.create({
   metaInfoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 14 },
   countIndicator: { fontSize: 14, fontWeight: '500' },
   sortIndicator: { fontSize: 13 },
-  emptyContainer: { padding: 40, alignItems: 'center' },
-  emptyText: { fontSize: 14, textAlign: 'center' },
   promptCard: { marginHorizontal: 20, borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14, ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.02, shadowRadius: 6 }, android: { elevation: 2 } }) },
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   authorBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },

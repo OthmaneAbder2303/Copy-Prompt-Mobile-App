@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../services/ApiService';
 import { Persona, HighlightItem, LegendItem } from '../types';
 import { useTranslation } from 'react-i18next';
+import { useTabBarVisibility } from '../context/TabBarVisibilityContext';
 
 const GENERATION_TYPES = [
   { id: 'GENERAL_CHAT', labelKey: 'categories.general_chat', icon: 'chatbox-outline' },
@@ -36,36 +37,34 @@ const GENERATION_TYPES = [
   { id: 'OTHER', labelKey: 'categories.other', icon: 'ellipsis-horizontal-outline' },
 ];
 
-export default function PromptEnhancerScreen({ route, navigation }: { route: any, navigation: any }) {
+export default function PromptBuilder({ route, navigation }: { route: any; navigation: any }) {
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
-  const contextId = route?.params?.contextId || route?.params?.folderId || null;
+  const { hide, show } = useTabBarVisibility();
 
-  // États applicatifs principaux
+  // Core state
   const [prompt, setPrompt] = useState('');
   const [enhancedPrompt, setEnhancedPrompt] = useState('');
   const [isEditingText, setIsEditingText] = useState(false);
-  
-  // Métadonnées d'édition pour la sauvegarde/publication
+
+  // Publish metadata
   const [metaTitle, setMetaTitle] = useState('');
   const [metaDescription, setMetaDescription] = useState('');
   const [metaTags, setMetaTags] = useState<string[]>([]);
   const [newTagInput, setNewTagInput] = useState('');
 
-  // États d'analyse du prompt
+  // Analysis
   const [analysis, setAnalysis] = useState<{ highlights?: HighlightItem[]; legend?: LegendItem[] }>({});
   const [loadingMeta, setLoadingMeta] = useState(false);
-
-  // Portion active sélectionnée au clic
   const [activeSegment, setActiveSegment] = useState<HighlightItem | null>(null);
 
-  // Config Experts & Catégories
+  // Config
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [selectedPersonaId, setSelectedPersonaId] = useState<string | null>(null);
   const [selectedGenType, setSelectedGenType] = useState('GENERAL_CHAT');
-  
-  // États de chargement
+
+  // Loading states
   const [loadingPersonas, setLoadingPersonas] = useState(true);
   const [isEnhancing, setIsEnhancing] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -78,7 +77,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
         setLoadingPersonas(true);
         const data = await ApiService.getPersonas();
         setPersonas(data);
-        if (data && data.length > 0) setSelectedPersonaId(data[0].id);
+        if (data?.length > 0) setSelectedPersonaId(data[0].id);
       } catch (err) {
         console.error(err);
       } finally {
@@ -93,17 +92,16 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
     try {
       setIsEnhancing(true);
       const result = await ApiService.enhancePrompt(
-        prompt.trim(), 
-        selectedPersonaId, 
-        selectedGenType
+        prompt.trim(),
+        selectedPersonaId,
+        selectedGenType,
       ) as any;
-      
-      const optimizedText = result.optimized_prompt || result.improvedPrompt || result.enhanced_text || '';
+
+      const optimizedText =
+        result.optimized_prompt || result.improvedPrompt || result.enhanced_text || '';
       setEnhancedPrompt(optimizedText);
 
-      if (optimizedText) {
-        fetchAiMetadata(optimizedText);
-      }
+      if (optimizedText) fetchAiMetadata(optimizedText);
     } catch (err) {
       console.error(err);
       Alert.alert(t('common.error'), t('enhancer.enhanceError'));
@@ -116,9 +114,12 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
     try {
       setLoadingMeta(true);
       const [metaRes, tagsRes, highlightRes] = await Promise.all([
-        ApiService.generateMeta(targetText).catch(() => ({ title: t('enhancer.newPrompt'), description: '' })),
+        ApiService.generateMeta(targetText).catch(() => ({
+          title: t('enhancer.newPrompt'),
+          description: '',
+        })),
         ApiService.generateTags(targetText).catch(() => ({ tags: [] })),
-        ApiService.highlightPrompt(targetText).catch(() => ({}))
+        ApiService.highlightPrompt(targetText).catch(() => ({})),
       ]);
 
       setMetaTitle(metaRes.title);
@@ -133,8 +134,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
   };
 
   const handleRegenerateMetaWithAi = () => {
-    if (!enhancedPrompt) return;
-    fetchAiMetadata(enhancedPrompt);
+    if (enhancedPrompt) fetchAiMetadata(enhancedPrompt);
   };
 
   const handleRemoveTag = (indexToRemove: number) => {
@@ -158,44 +158,44 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
     setNewTagInput('');
   };
 
-    const handlePublish = async (shouldBePublic: boolean) => {
-      if (!metaTitle.trim()) {
-        Alert.alert(t('common.error'), t('enhancer.titleRequired'));
-        return;
-      }
-      if (!enhancedPrompt.trim()) {
-        Alert.alert(t('common.error'), t('enhancer.contentRequired'));
-        return;
-      }
-
-      try {
-        setIsPublishing(true);
-        const payload = {
-          title: metaTitle.trim(),
-          content: enhancedPrompt.trim(),
-          description: metaDescription.trim() || null, 
-          category: selectedGenType, 
-          is_public: shouldBePublic,
-          is_published: shouldBePublic,
-          tags: metaTags.length > 0 ? metaTags : null, 
-          original_content: prompt.trim() || null
-        };
-
-        await ApiService.publishCommunityPrompt(payload);
-        Alert.alert(t('common.success'), shouldBePublic ? t('enhancer.published') : t('enhancer.saved'));
-        // Reset the screen to its initial state so the user can send a new prompt
-        handleStartOver();
-      } catch (err: any) {
-        console.error('Submission error:', err);
-        Alert.alert(t('common.error'), t('enhancer.publishError'));
-      } finally {
-        setIsPublishing(false);
-      }
-    };
+  const handlePublish = async (shouldBePublic: boolean) => {
+    if (!metaTitle.trim()) {
+      Alert.alert(t('common.error'), t('enhancer.titleRequired'));
+      return;
+    }
+    if (!enhancedPrompt.trim()) {
+      Alert.alert(t('common.error'), t('enhancer.contentRequired'));
+      return;
+    }
+    try {
+      setIsPublishing(true);
+      const payload = {
+        title: metaTitle.trim(),
+        content: enhancedPrompt.trim(),
+        description: metaDescription.trim() || null,
+        category: selectedGenType,
+        is_public: shouldBePublic,
+        is_published: shouldBePublic,
+        tags: metaTags.length > 0 ? metaTags : null,
+        original_content: prompt.trim() || null,
+      };
+      await ApiService.publishCommunityPrompt(payload);
+      Alert.alert(
+        t('common.success'),
+        shouldBePublic ? t('enhancer.published') : t('enhancer.saved'),
+      );
+      handleStartOver();
+    } catch (err: any) {
+      console.error('Submission error:', err);
+      Alert.alert(t('common.error'), t('enhancer.publishError'));
+    } finally {
+      setIsPublishing(false);
+    }
+  };
 
   const toggleListening = () => {
-    setIsListening(!isListening);
-    if (!isListening) setPrompt("Explain data and finance");
+    setIsListening(prev => !prev);
+    if (!isListening) setPrompt('Explain data and finance');
   };
 
   const copyToClipboard = async () => {
@@ -205,7 +205,6 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
   };
 
   const handleStartOver = () => {
-    // Clear both input and generated state to return to the initial screen
     setPrompt('');
     setEnhancedPrompt('');
     setAnalysis({});
@@ -219,7 +218,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
   return (
     <View style={[styles.mainContainer, { backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }]}>
       
-      {/* En-tête fixe */}
+      {/* En-tête fixe
       <View style={styles.headerRow}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
@@ -228,7 +227,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
           <Text style={[styles.mainTitle, { color: theme.text }]}>{t('enhancer.title')}</Text>
         </View>
         <View style={{ width: 32 }} /> 
-      </View>
+      </View> */}
 
       {/* ZONE DYNAMIQUE PRINCIPALE */}
       {!enhancedPrompt ? (
@@ -257,7 +256,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
           </View>
         </View>
       ) : (
-        <ScrollView style={styles.resultScrollView} contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}>
+        <ScrollView className="flex-1 px-5 mt-3" contentContainerStyle={{ paddingBottom: insets.bottom + 40 }} onScrollBeginDrag={() => hide()} onScrollEndDrag={() => show()} onMomentumScrollBegin={() => hide()} onMomentumScrollEnd={() => show()}>
           
           <TouchableOpacity onPress={handleStartOver} style={[styles.startOverButton, { borderColor: theme.border }]}>
             <Ionicons name="refresh-outline" size={16} color={theme.subtext} />
@@ -267,7 +266,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
           {/* Draft Initial */}
           <View style={styles.resultSectionBlock}>
             <Text style={[styles.resultSectionTitle, { color: theme.subtext }]}>{t('enhancer.originalDraft')}</Text>
-            <Text style={[styles.originalDraftBoxText, { color: theme.text }]}>"{prompt}"</Text>
+            <Text style={[styles.originalDraftBoxText, { color: theme.text }]}>{`"${prompt}"`}</Text>
           </View>
 
           {/* Bloc Affichage Text Imbriqué Inline */}
@@ -277,9 +276,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
               <View style={styles.actionRowGap}>
                 <TouchableOpacity onPress={() => setIsEditingText(!isEditingText)} style={styles.smallActionBtn}>
                   <Ionicons name={isEditingText ? "eye-outline" : "create-outline"} size={16} color={theme.primary} />
-                  <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '600' }}>
-                    {isEditingText ? t('enhancer.visualView') : t('enhancer.editText')}
-                  </Text>
+                  <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '600' }}>{isEditingText ? t('enhancer.visualView') : t('enhancer.editText')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={copyToClipboard} style={styles.smallActionBtn}>
                   <Ionicons name="copy-outline" size={16} color={theme.primary} />
@@ -288,35 +285,24 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
               </View>
             </View>
 
-            {/* Fenêtre d'analyse contextuelle (Info-bulle s'affichant au clic d'un segment) */}
             {activeSegment && !isEditingText && (
               <View style={[styles.floatingAnalysisTooltip, { backgroundColor: theme.card, borderColor: theme.primary }]}>
                 <View style={styles.tooltipHeader}>
                   <View style={styles.tooltipTitleContainer}>
                     <Ionicons name="sparkles" size={14} color={theme.primary} style={{ marginRight: 6 }} />
-                    <Text style={[styles.tooltipTypeTitle, { color: theme.primary }]}>
-                      {activeSegment.type}
-                    </Text>
+                    <Text style={[styles.tooltipTypeTitle, { color: theme.primary }]}>{activeSegment.type}</Text>
                   </View>
                   <TouchableOpacity onPress={() => setActiveSegment(null)}>
                     <Ionicons name="close-circle" size={18} color={theme.subtext} />
                   </TouchableOpacity>
                 </View>
-                <Text style={[styles.tooltipExplanationText, { color: theme.text }]}>
-                  {activeSegment.explanation}
-                </Text>
+                <Text style={[styles.tooltipExplanationText, { color: theme.text }]}>{activeSegment.explanation}</Text>
               </View>
             )}
             
             {isEditingText ? (
-              <TextInput
-                multiline
-                style={[styles.enhancedTextInputArea, { color: theme.text, backgroundColor: theme.card, borderColor: theme.primary }]}
-                value={enhancedPrompt}
-                onChangeText={setEnhancedPrompt}
-              />
+              <TextInput multiline style={[styles.enhancedTextInputArea, { color: theme.text, backgroundColor: theme.card, borderColor: theme.primary }]} value={enhancedPrompt} onChangeText={setEnhancedPrompt} />
             ) : (
-              /* TEXTE GROUPÉ INTERACTIF : Rendu continu inline avec couleurs spécifiques */
               <View style={[styles.textGroupingContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
                 <Text style={styles.interactiveMainParagraph}>
                   {analysis?.highlights && Array.isArray(analysis.highlights) && analysis.highlights.length > 0 ? (
@@ -326,18 +312,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
                       const isSelected = activeSegment?.substring === item.substring;
 
                       return (
-                        <Text
-                          key={`inline-segment-${idx}`}
-                          onPress={() => setActiveSegment(item)}
-                          style={[
-                            styles.inlineColoredText,
-                            { 
-                              color: textColor,
-                              fontWeight: isSelected ? '700' : '500',
-                              backgroundColor: isSelected ? `${textColor}20` : 'transparent'
-                            }
-                          ]}
-                        >
+                        <Text key={`inline-segment-${idx}`} onPress={() => setActiveSegment(item)} style={[styles.inlineColoredText, { color: textColor, fontWeight: isSelected ? '700' : '500', backgroundColor: isSelected ? `${textColor}20` : 'transparent' }]}>
                           {item.substring || item.improved || ''}{' '}
                         </Text>
                       );
@@ -382,41 +357,18 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
 
             {/* Édition Titre */}
             <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.titleField')}</Text>
-            <TextInput
-              style={[styles.formInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
-              value={metaTitle}
-              onChangeText={setMetaTitle}
-              maxLength={100}
-              placeholder={t('enhancer.titlePlaceholder')}
-              placeholderTextColor={theme.subtext}
-            />
+            <TextInput style={[styles.formInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]} value={metaTitle} onChangeText={setMetaTitle} maxLength={100} placeholder={t('enhancer.titlePlaceholder')} placeholderTextColor={theme.subtext} />
             <Text style={styles.charCountText}>{metaTitle.length}/100</Text>
 
             {/* Édition Description */}
             <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.description')}</Text>
-            <TextInput
-              multiline
-              numberOfLines={3}
-              style={[styles.formInputMultiline, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
-              value={metaDescription}
-              onChangeText={setMetaDescription}
-              maxLength={500}
-              placeholder={t('enhancer.descriptionPlaceholder')}
-              placeholderTextColor={theme.subtext}
-            />
+            <TextInput multiline numberOfLines={3} style={[styles.formInputMultiline, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]} value={metaDescription} onChangeText={setMetaDescription} maxLength={500} placeholder={t('enhancer.descriptionPlaceholder')} placeholderTextColor={theme.subtext} />
             <Text style={styles.charCountText}>{metaDescription.length}/500</Text>
 
             {/* REINTEGRATION DE LA GESTION ACTIVE DES TAGS */}
             <Text style={[styles.inputFieldTitle, { color: theme.text }]}>{t('enhancer.tags')}</Text>
             <View style={styles.tagAppendContainer}>
-              <TextInput
-                style={[styles.tagInputField, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]}
-                placeholder={t('enhancer.tagPlaceholder')}
-                placeholderTextColor={theme.subtext}
-                value={newTagInput}
-                onChangeText={setNewTagInput}
-                onSubmitEditing={handleAddTag}
-              />
+              <TextInput style={[styles.tagInputField, { color: theme.text, borderColor: theme.border, backgroundColor: theme.card }]} placeholder={t('enhancer.tagPlaceholder')} placeholderTextColor={theme.subtext} value={newTagInput} onChangeText={setNewTagInput} onSubmitEditing={handleAddTag} />
               <TouchableOpacity onPress={handleAddTag} style={[styles.addTagBtn, { backgroundColor: theme.primary }]}>
                 <Ionicons name="add" size={20} color="#FFF" />
               </TouchableOpacity>
@@ -453,10 +405,13 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
       {/* ZONE BASSE STATIQUE (Visible uniquement en mode édition / pré-génération) */}
       {!enhancedPrompt && (
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 70 : 0}
-          style={[styles.bottomWrapper, { paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16 }]}
-        >
+           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+           keyboardVerticalOffset={Platform.OS === 'ios' ? 70 : 0}
+           className="w-full px-5"
+           style={{ paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16 }}
+           onStartShouldSetResponder={() => { hide(); return false; }}
+           onResponderRelease={() => { show(); return false; }}
+         >
 
 
           <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}>
@@ -467,14 +422,14 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
               value={prompt}
               onChangeText={setPrompt}
             />
-            <TouchableOpacity onPress={toggleListening} style={[styles.iconMicrophone, isListening && { backgroundColor: theme.primary + '20' }]}>
+            <TouchableOpacity onPress={toggleListening} style={[styles.iconMicrophone, isListening && { backgroundColor: theme.primary + '20' }]}> 
               <Ionicons name={isListening ? "mic" : "mic-outline"} size={20} color={theme.primary} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setGenOptionsVisible(true)} style={[styles.iconMicrophone, { marginRight: 6 }]}>
+            <TouchableOpacity onPress={() => setGenOptionsVisible(true)} style={[styles.iconMicrophone, { marginRight: 6 }]}> 
               <Ionicons name="ellipsis-horizontal" size={20} color={theme.text} />
             </TouchableOpacity>
             {prompt.trim().length > 0 && (
-              <TouchableOpacity onPress={handleEnhance} style={[styles.sendButton, { backgroundColor: theme.primary }]}>
+              <TouchableOpacity onPress={handleEnhance} style={[styles.sendButton, { backgroundColor: theme.primary }]}> 
                 <Ionicons name="sparkles" size={14} color="#FFF" />
               </TouchableOpacity>
             )}
@@ -532,6 +487,7 @@ export default function PromptEnhancerScreen({ route, navigation }: { route: any
                         </TouchableOpacity>
                       );
                     }}
+                    style={{ paddingVertical: 4 }}
                   />
                 )}
 

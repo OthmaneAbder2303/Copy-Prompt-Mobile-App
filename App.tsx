@@ -16,19 +16,23 @@ import { FavoritesProvider } from './src/context/FavoritesContext';
 import { PremiumProvider } from './src/context/PremiumContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { LanguageProvider } from './src/context/LanguageContext';
+import { TabBarVisibilityProvider, useTabBarVisibility } from './src/context/TabBarVisibilityContext';
+import { Animated } from 'react-native';
 
-// Import des Écrans
+// Screen imports (ensure these paths exist in the project)
 import OnboardingScreen from './src/screens/OnboardingScreen';
-import PromptEnhancerScreen from './src/screens/PromptEnhancerScreen';
-import PersonasScreen from './src/screens/PersonasScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
-import AuthPortalScreen from './src/screens/AuthPortalScreen';
+import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
 import LibraryScreen from './src/screens/LibraryScreen';
-import DiscoverScreen from './src/screens/DiscoverScreen';
+import CreateScreen from './src/screens/create/CreateScreen';
+import DiscoverScreen from './src/screens/discover/DiscoverScreen';
+import ProfileScreen from './src/screens/profile/ProfileScreen';
+import ReleaseNotesScreen from './src/screens/profile/ReleaseNotesScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
 import PromptDetailScreen from './src/screens/PromptDetailScreen';
-import AnalyticsScreen from './src/screens/AnalyticsScreen';
-import ReleaseNotesScreen from './src/screens/ReleaseNotesScreen';
+import AnalyticsScreen from './src/screens/profile/AnalyticsScreen';
+import AuthPortalScreen from './src/screens/auth/AuthPortalScreen';
+// import FeedScreen from './src/screens/feed/FeedScreen';
+import FeedStack from './src/navigation/FeedStack';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -40,67 +44,77 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  const { isVisible } = useTabBarVisibility();
+  const translateY = React.useRef(new Animated.Value(0)).current;
+
+  React.useEffect(() => {
+    Animated.timing(translateY, { toValue: isVisible ? 0 : 120, duration: 220, useNativeDriver: true }).start();
+  }, [isVisible]);
 
   const navIcons: Record<string, { icon: any; iconOutline: any; labelKey: string }> = {
     PromptEnhancer: { labelKey: 'nav.enhancer', icon: 'color-wand', iconOutline: 'color-wand-outline' },
     Library: { labelKey: 'nav.library', icon: 'folder-open', iconOutline: 'folder-open-outline' },
-    Discover: { labelKey: 'nav.discover', icon: 'repeat', iconOutline: 'repeat-outline' },
     Personas: { labelKey: 'nav.context', icon: 'people', iconOutline: 'people-outline' },
+    Discover: { labelKey: 'nav.discover', icon: 'repeat', iconOutline: 'repeat-outline' },
     Profile: { labelKey: 'nav.profile', icon: 'person', iconOutline: 'person-outline' },
   };
 
   return (
-    <View 
-      style={{ 
-        backgroundColor: theme.card, 
-        borderTopColor: theme.border,
-        paddingBottom: insets.bottom > 0 ? insets.bottom : 12,
-        height: Platform.OS === 'ios' ? (insets.bottom > 0 ? 54 + insets.bottom : 68) : 64,
-        flexDirection: 'row', // ensure horizontal layout for children
-        alignItems: 'center'   // enforce vertical centering
+    <Animated.View
+      style={{
+        transform: [{ translateY }],
       }}
-      // CHANGEMENT ICI : Suppression de justify-around, on force l'alignement via les items
-      className="flex-row border-t items-center w-full pt-2"
     >
-      {state.routes.map((route: any, index: number) => {
-        if (route.name === 'Onboarding') return null;
+      <View
+        style={{
+          backgroundColor: theme.card,
+          borderTopColor: theme.border,
+          paddingBottom: insets.bottom > 0 ? insets.bottom : 12,
+          height: Platform.OS === 'ios' ? (insets.bottom > 0 ? 54 + insets.bottom : 68) : 64,
+          flexDirection: 'row',
+          alignItems: 'center',
+        }}
+      >
+        {state.routes.map((route: any, index: number) => {
+          if (route.name === 'Onboarding') return null;
 
-        // Compute focus by route name so hidden routes (e.g. Onboarding) don't shift indexes
-        const focusedRouteName = state.routes[state.index]?.name;
-        const isFocused = focusedRouteName === route.name;
-        const config = navIcons[route.name] || { labelKey: route.name, icon: 'square', iconOutline: 'square-outline' };
+          // Compute focus by route name so hidden routes (e.g. Onboarding) don't shift indexes
+          const focusedRouteName = state.routes[state.index]?.name;
+          const isFocused = focusedRouteName === route.name;
+          const config = navIcons[route.name] || { labelKey: route.name, icon: 'square', iconOutline: 'square-outline' };
 
-        return (
-          <TouchableOpacity
-            key={route.key}
-            // CHANGEMENT ICI : flex-1 garantit que chaque bouton prend exactement 
-            // la même largeur, peu importe le nombre d'onglets
-            className="flex-1 items-center justify-center"
-            style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-            activeOpacity={0.7}
-            onPress={() => {
-              const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, { merge: true });
-            }}
-          >
-            <Ionicons 
-              name={isFocused ? config.icon : config.iconOutline} 
-              size={22} 
-              color={isFocused ? theme.primary : theme.subtext}
-            />
-            <Text 
-              className="text-[10px] font-semibold mt-1 text-center" // Ajout de text-center
-              // ensure label is centered and constrained so labels don't run together
-              style={[{ color: isFocused ? theme.primary : theme.subtext, textAlign: 'center', maxWidth: 72 },]}
-              ellipsizeMode="tail"
-              numberOfLines={1}
+          return (
+            <TouchableOpacity
+              key={route.key}
+              // CHANGEMENT ICI : flex-1 garantit que chaque bouton prend exactement 
+              // la même largeur, peu importe le nombre d'onglets
+              className="flex-1 items-center justify-center"
+              style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+              activeOpacity={0.7}
+              onPress={() => {
+                const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, { merge: true });
+              }}
             >
-              {t(config.labelKey)}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-    </View>
+              <Ionicons 
+                name={isFocused ? config.icon : config.iconOutline} 
+                size={22} 
+                color={isFocused ? theme.primary : theme.subtext}
+              />
+              <Text 
+                className="text-[10px] font-semibold mt-1 text-center" // Ajout de text-center
+                // ensure label is centered and constrained so labels don't run together
+                style={[{ color: isFocused ? theme.primary : theme.subtext, textAlign: 'center', maxWidth: 72 },]}
+                ellipsizeMode="tail"
+                numberOfLines={1}
+              >
+                {t(config.labelKey)}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -118,10 +132,11 @@ function MainTabNavigator() {
       <Tab.Screen name="Onboarding">
         {(props) => <OnboardingScreen {...props} onComplete={() => props.navigation.navigate('PromptEnhancer')} />}
       </Tab.Screen>
-      <Tab.Screen name="PromptEnhancer" component={PromptEnhancerScreen} />
+      {/* <Tab.Screen name="PromptEnhancer" component={FeedScreen} /> */}
+      <Tab.Screen name="PromptEnhancer" component={FeedStack} />
       <Tab.Screen name="Library" component={LibraryScreen} />
+      <Tab.Screen name="Create" component={CreateScreen} />
       <Tab.Screen name="Discover" component={DiscoverScreen} />
-      <Tab.Screen name="Personas" component={PersonasScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );
@@ -167,14 +182,16 @@ function NavigationSwitch() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider> 
-        <LanguageProvider> 
+      <ThemeProvider>
+        <LanguageProvider>
           <AuthProvider>
             <OptimizationProvider>
               <PersonasProvider>
                 <FavoritesProvider>
                   <PremiumProvider>
-                    <NavigationSwitch />
+                    <TabBarVisibilityProvider>
+                      <NavigationSwitch />
+                    </TabBarVisibilityProvider>
                   </PremiumProvider>
                 </FavoritesProvider>
               </PersonasProvider>

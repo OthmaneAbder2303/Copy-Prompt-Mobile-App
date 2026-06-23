@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -16,20 +16,21 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../services/ApiService';
-import { ReportReason } from '../types';
+import { ExplorePrompt, ReportReason } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
+import '../../global.css';
 
 export default function PromptDetailScreen({ route, navigation }: { route: any; navigation: any }) {
-  const { promptItem } = route.params;
+  // L'écran Discover navigue avec { promptItem: item }, où item est un ExplorePrompt
+  // tel que renvoyé par /prompts/explore.
+  const promptData: ExplorePrompt = route.params.promptItem;
+  const promptId = promptData.id;
+
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
-
-  // Clean data extraction from nested JSON
-  const promptData = promptItem.prompt || promptItem;
-  const promptId = promptData.id;
 
   // --- LOGIQUE PROPRIÉTAIRE ---
   const isOwner = user?.id === promptData.author?.id;
@@ -42,7 +43,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const [userRating, setUserRating] = useState<number>(0);
   const [isPublished, setIsPublished] = useState(promptData.is_published ?? true);
 
-  // Report Modal States (image_97a201.png layout)
+  // Report Modal States
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState<string>('');
   const [additionalDetails, setAdditionalDetails] = useState('');
@@ -71,7 +72,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         { text: t('common.confirm'), onPress: async () => {
           try {
             if (newStatus) {
-              await ApiService.publishCommunityPrompt({...promptData, is_published: true});
+              await ApiService.publishCommunityPrompt({ ...promptData, is_published: true });
             } else {
               await ApiService.unpublishPrompt(promptId);
             }
@@ -82,35 +83,29 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
       ]
     );
   };
+
+  const handleUpdate = async () => {
+    try {
+      await ApiService.updatePublishedPrompt(promptId, {
+        title: promptData.title,
+        description: promptData.description,
+        tags: promptData.tags
+      });
+      Alert.alert(t('common.success'), t('promptDetail.updated'));
+    } catch (e) { Alert.alert(t('common.error'), t('promptDetail.updateFailed')); }
+  };
+
   const showOwnerMenu = () => {
-      Alert.alert(t('promptDetail.ownerMenuTitle'), t('promptDetail.ownerMenuMessage'), [
-        { text: `✏️ ${t('promptDetail.updatePrompt')}`, onPress: handleUpdate },
-        { 
-          text: isPublished ? `🚫 ${t('promptDetail.unpublishCommunity')}` : `🚀 ${t('promptDetail.publishCommunity')}`, 
-          style: isPublished ? "destructive" : "default",
-          onPress: handleTogglePublish 
-        },
-        { text: t('common.cancel'), style: "cancel" }
-      ]);
-    };
-
-  // Load comments on component mount
-  // useEffect(() => {
-  //   fetchComments();
-  // }, []);
-
-  // const fetchComments = async () => {
-  //   try {
-  //     setLoadingComments(true);
-  //     // Connected to your backend comments endpoint
-  //     const response = await ApiService.getPromptComments(promptId);
-  //     setComments(response || []);
-  //   } catch (err) {
-  //     console.error('Error fetching comments:', err);
-  //   } finally {
-  //     setLoadingComments(false);
-  //   }
-  // };
+    Alert.alert(t('promptDetail.ownerMenuTitle'), t('promptDetail.ownerMenuMessage'), [
+      { text: `✏️ ${t('promptDetail.updatePrompt')}`, onPress: handleUpdate },
+      { 
+        text: isPublished ? `🚫 ${t('promptDetail.unpublishCommunity')}` : `🚀 ${t('promptDetail.publishCommunity')}`, 
+        style: isPublished ? "destructive" : "default",
+        onPress: handleTogglePublish 
+      },
+      { text: t('common.cancel'), style: "cancel" }
+    ]);
+  };
 
   const handleAddComment = async () => {
     if (!commentText.trim()) {
@@ -120,11 +115,9 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
     try {
       setSubmittingComment(true);
-      
-      // Fixed: calling your exact service method name 'addPromptComment'
       const newComment = await ApiService.addPromptComment(promptId, commentText.trim());
       
-      // Dynamically prepends the newly created comment object to your feed array
+      // Dynamically prepends the newly created comment object to the feed array
       setComments((prev) => [newComment, ...prev]);
       setCommentText('');
       
@@ -214,53 +207,24 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     }
   };
 
-  const handleUnpublish = async () => {
-      Alert.alert(t('common.confirm'), t('promptDetail.confirmUnpublish'), [
-        { text: t('common.cancel'), style: "cancel" },
-        { text: t('common.delete'), style: "destructive", onPress: async () => {
-          try {
-            await ApiService.unpublishPrompt(promptId);
-            Alert.alert(t('common.success'), t('promptDetail.unpublishSuccess'));
-            navigation.goBack();
-          } catch (e) { Alert.alert(t('common.error'), t('promptDetail.deleteImpossible')); }
-        }}
-      ]);
-    };
-
-    const handleUpdate = async () => {
-      try {
-        await ApiService.updatePublishedPrompt(promptId, {
-          title: promptData.title,
-          description: promptData.description,
-          tags: promptData.tags
-        });
-        Alert.alert(t('common.success'), t('promptDetail.updated'));
-      } catch (e) { Alert.alert(t('common.error'), t('promptDetail.updateFailed')); }
-    };
-
   return (
-    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: insets.top }]}>
-      
+    <View className="flex-1" style={{ backgroundColor: theme.background, paddingTop: insets.top }}>
       {/* Navigation Top Bar */}
-      <View style={styles.headerRow}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
+      <View className="flex-row items-center justify-between px-3 mb-3">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2">
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
-          {t('promptDetail.title')}
-        </Text>
-        {isOwner && (
-            <TouchableOpacity onPress={showOwnerMenu} style={styles.iconButton}>
+        <Text className="text-base font-bold" style={{ color: theme.text }} numberOfLines={1}>{t('promptDetail.title')}</Text>
+        <View className="flex-row items-center">
+          {isOwner && (
+            <TouchableOpacity onPress={showOwnerMenu} className="p-2 mr-1">
               <Ionicons name="ellipsis-vertical" size={22} color={theme.text} />
             </TouchableOpacity>
           )}
-        <TouchableOpacity onPress={handleReportPress} style={styles.iconButton} disabled={checkingReport}>
-          {checkingReport ? (
-            <ActivityIndicator size="small" color="#FF3B30" />
-          ) : (
-            <Ionicons name="flag-outline" size={22} color="#FF3B30" />
-          )}
-        </TouchableOpacity>
+          <TouchableOpacity onPress={handleReportPress} className="p-2" disabled={checkingReport}>
+            {checkingReport ? <ActivityIndicator size="small" color="#FF3B30" /> : <Ionicons name="flag-outline" size={22} color="#FF3B30" />}
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 30 }} showsVerticalScrollIndicator={false}>
@@ -277,69 +241,78 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         </Text>
 
         {/* --- CREATOR / AUTHOR SECTION --- */}
-        <View style={[styles.authorCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <View style={styles.authorMainRow}>
+        <View className="rounded-xl p-4 mb-4" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+          <View className="flex-row items-center">
             {promptData.author?.avatar_url ? (
-              <Image source={{ uri: promptData.author.avatar_url }} style={styles.authorAvatar} />
+              <Image source={{ uri: promptData.author.avatar_url }} style={{ width: 44, height: 44, borderRadius: 22 }} />
             ) : (
-              <View style={[styles.authorAvatarPlaceholder, { backgroundColor: theme.primary }]}>
-                <Text style={styles.avatarLetter}>
-                  {(promptData.author?.name || 'A').charAt(0).toUpperCase()}
-                </Text>
+              <View className="w-11 h-11 rounded-full justify-center items-center" style={{ backgroundColor: theme.primary }}>
+                <Text className="text-base font-bold text-white">{(promptData.author?.name || 'A').charAt(0).toUpperCase()}</Text>
               </View>
             )}
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.authorName, { color: theme.text }]}>
-                {promptData.author?.name || 'Anonymous'}
-              </Text>
-              <View style={styles.badgeRow}>
-                <View style={[styles.badgeContainer, { backgroundColor: theme.primary + '15' }]}>
-                  <Text style={[styles.badgeText, { color: theme.primary }]}>{promptData.author?.plan || 'FREE'}</Text>
+            <View className="flex-1 ml-3">
+              <Text className="font-bold" style={{ color: theme.text }}>{promptData.author?.name || 'Anonymous'}</Text>
+              <View className="flex-row items-center mt-1">
+                <View className="px-2 py-1 rounded mr-2" style={{ backgroundColor: theme.primary + '15' }}>
+                  <Text className="text-xs font-bold" style={{ color: theme.primary }}>{promptData.author?.plan || 'FREE'}</Text>
                 </View>
-                <View style={[styles.badgeContainer, { backgroundColor: '#FFB80015' }]}>
-                  <Text style={[styles.badgeText, { color: '#FFB800' }]}>{promptData.author?.badge || 'Newbie'}</Text>
+                <View className="px-2 py-1 rounded mr-2" style={{ backgroundColor: '#FFB80015' }}>
+                  <Text className="text-xs font-bold" style={{ color: '#FFB800' }}>{promptData.author?.badge || 'Newbie'}</Text>
                 </View>
-                <Text style={[styles.authorLevelText, { color: theme.subtext }]}>
-                  {t('promptDetail.level', { level: promptData.author?.level || 1 })}
-                </Text>
+                <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.level', { level: promptData.author?.level || 1 })}</Text>
               </View>
             </View>
           </View>
           
-          {/* Creator Metrics */}
-          <View style={[styles.authorMetricsGrid, { borderTopColor: theme.border }]}>
-            <View style={styles.authorMetricItem}>
-              <Text style={[styles.authorMetricValue, { color: theme.text }]}>{promptData.author?.total_prompts_created || 0}</Text>
-              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>{t('promptDetail.promptsCreated')}</Text>
+          <View className="flex-row mt-4 pt-3" style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+            <View className="flex-1 items-center">
+              <Text className="font-bold" style={{ color: theme.text }}>{promptData.author?.total_prompts_created || 0}</Text>
+              <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.promptsCreated')}</Text>
             </View>
-            <View style={styles.authorMetricItem}>
-              <Text style={[styles.authorMetricValue, { color: theme.text }]}>{promptData.author?.exp || 0}</Text>
-              <Text style={[styles.authorMetricLabel, { color: theme.subtext }]}>{t('promptDetail.xpPoints')}</Text>
+            <View className="flex-1 items-center">
+              <Text className="font-bold" style={{ color: theme.text }}>{promptData.author?.exp || 0}</Text>
+              <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.xpPoints')}</Text>
             </View>
           </View>
         </View>
 
         {/* --- PROMPT METRICS GRID --- */}
-        <View style={styles.statsGrid}>
-          <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Ionicons name="eye-outline" size={18} color={theme.subtext} />
-            <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.views || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.views')}</Text>
+        <View className="flex-row flex-wrap justify-between mb-4">
+          <View className="w-1/2 p-3 rounded-lg" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+            <View className="flex-row items-center">
+              <Ionicons name="eye-outline" size={18} color={theme.subtext} />
+              <View className="ml-2">
+                <Text className="font-bold" style={{ color: theme.text }}>{promptData.views || 0}</Text>
+                <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.views')}</Text>
+              </View>
+            </View>
           </View>
-          <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Ionicons name="copy-outline" size={18} color={theme.subtext} />
-            <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.copies_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.copies')}</Text>
+          <View className="w-1/2 p-3 rounded-lg" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+            <View className="flex-row items-center">
+              <Ionicons name="copy-outline" size={18} color={theme.subtext} />
+              <View className="ml-2">
+                <Text className="font-bold" style={{ color: theme.text }}>{promptData.copies_count || 0}</Text>
+                <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.copies')}</Text>
+              </View>
+            </View>
           </View>
-          <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Ionicons name="heart-outline" size={18} color={theme.subtext} />
-            <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.likes_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.likes')}</Text>
+          <View className="w-1/2 p-3 rounded-lg mt-3" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+            <View className="flex-row items-center">
+              <Ionicons name="heart-outline" size={18} color={theme.subtext} />
+              <View className="ml-2">
+                <Text className="font-bold" style={{ color: theme.text }}>{promptData.likes_count || 0}</Text>
+                <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.likes')}</Text>
+              </View>
+            </View>
           </View>
-          <View style={[styles.statsCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Ionicons name="chatbubble-outline" size={18} color={theme.subtext} />
-            <Text style={[styles.statsValue, { color: theme.text }]}>{promptData.comments_count || 0}</Text>
-            <Text style={[styles.statsLabel, { color: theme.subtext }]}>{t('promptDetail.comments')}</Text>
+          <View className="w-1/2 p-3 rounded-lg mt-3" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+            <View className="flex-row items-center">
+              <Ionicons name="chatbubble-outline" size={18} color={theme.subtext} />
+              <View className="ml-2">
+                <Text className="font-bold" style={{ color: theme.text }}>{promptData.comments_count || 0}</Text>
+                <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.comments')}</Text>
+              </View>
+            </View>
           </View>
         </View>
 
@@ -354,7 +327,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           </View>
         )}
 
-        {/* --- MAIN TEXT CONTENT CONTENT --- */}
+        {/* --- MAIN TEXT CONTENT --- */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('promptDetail.promptContent')}</Text>
           <TouchableOpacity onPress={handleCopyContent} style={[styles.copyBadgeButton, { backgroundColor: theme.primary }]}>
@@ -370,7 +343,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         {/* --- RATING CONTAINER --- */}
         <View style={[styles.ratingContainer, { borderColor: theme.border }]}>
           <Text style={[styles.ratingPromptText, { color: theme.text }]}>
-            {t('promptDetail.averageRating', { rating: promptData.average_rating ?? '0.0' })}
+            {t('promptDetail.averageRating', { rating: promptData.average_rating?.toFixed?.(1) ?? '0.0' })}
           </Text>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) => (
@@ -437,12 +410,12 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                   <View style={styles.commentUserHeader}>
                     <View style={[styles.commentAvatarPlaceholder, { backgroundColor: theme.subtext + '30' }]}>
                       <Text style={[styles.commentAvatarLetter, { color: theme.text }]}>
-                        {(item.user?.name || 'U').charAt(0).toUpperCase()}
+                        {(item.user?.name || item.author?.name || 'U').charAt(0).toUpperCase()}
                       </Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={[styles.commentUserName, { color: theme.text }]}>
-                        {item.user?.name || 'User'}
+                        {item.user?.name || item.author?.name || 'User'}
                       </Text>
                       <Text style={[styles.commentDate, { color: theme.subtext }]}>
                         {formatDate(item.created_at)}
@@ -460,119 +433,57 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
       </ScrollView>
 
-      {/* --- REPORT DIALOG MODAL (image_97a201.png structural replica) --- */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={reportModalVisible}
-        onRequestClose={() => setReportModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            
-            {/* Modal Header */}
-            <View style={styles.modalHeader}>
+      {/* --- REPORT DIALOG MODAL --- */}
+      <Modal animationType="slide" transparent visible={reportModalVisible} onRequestClose={() => setReportModalVisible(false)}>
+        <View className="flex-1 justify-center px-5" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          <View className="rounded-xl p-5" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
+            <View className="flex-row justify-between items-start mb-3">
               <View>
-                <Text style={[styles.modalMainTitle, { color: theme.text }]}>{t('promptDetail.reportPrompt')}</Text>
-                <Text style={[styles.modalSub, { color: theme.subtext }]}>{t('promptDetail.additionalDetails')}</Text>
+                <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('promptDetail.reportPrompt')}</Text>
+                <Text className="text-sm" style={{ color: theme.subtext }}>{t('promptDetail.additionalDetails')}</Text>
               </View>
-              <TouchableOpacity onPress={() => setReportModalVisible(false)} style={styles.closeModalCross}>
-                <Ionicons name="close" size={24} color={theme.text} />
+              <TouchableOpacity onPress={() => setReportModalVisible(false)} className="p-2">
+                <Ionicons name="close" size={20} color={theme.text} />
               </TouchableOpacity>
             </View>
 
-            {/* Required Field Star Label */}
-            <Text style={[styles.fieldLabel, { color: theme.text }]}>
-              {t('promptDetail.reason')} <Text style={{ color: '#FF3B30' }}>*</Text>
-            </Text>
+            <Text className="font-semibold mb-2" style={{ color: theme.text }}>{t('promptDetail.reason')} <Text style={{ color: '#FF3B30' }}>*</Text></Text>
 
-            {/* Customized Selection Dropdown menu */}
             <View style={{ zIndex: 10 }}>
-              <TouchableOpacity
-                activeOpacity={1}
-                onPress={() => setDropdownOpen(!dropdownOpen)}
-                style={[styles.dropdownTrigger, { backgroundColor: theme.background, borderColor: theme.border }]}
-              >
-                <Text style={{ color: selectedReason ? theme.text : theme.subtext, fontSize: 14 }}>
-                  {selectedReason 
-                    ? reportReasonsList.find(r => r.value === selectedReason)?.label 
-                    : t('promptDetail.selectReason')}
-                </Text>
-                <Ionicons name={dropdownOpen ? "chevron-up" : "chevron-down"} size={18} color={theme.subtext} />
+              <TouchableOpacity activeOpacity={1} onPress={() => setDropdownOpen(!dropdownOpen)} className="h-11 rounded-md px-3 flex-row items-center justify-between" style={{ backgroundColor: theme.background, borderWidth: 1, borderColor: theme.border }}>
+                <Text style={{ color: selectedReason ? theme.text : theme.subtext, fontSize: 14 }}>{selectedReason ? reportReasonsList.find(r => r.value === selectedReason)?.label : t('promptDetail.selectReason')}</Text>
+                <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={18} color={theme.subtext} />
               </TouchableOpacity>
 
               {dropdownOpen && (
-                <View style={[styles.dropdownMenu, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                <View className="mt-2 rounded-md overflow-hidden" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
                   {reportReasonsList.map((item) => (
-                    <TouchableOpacity
-                      key={item.value}
-                      style={[
-                        styles.dropdownItem,
-                        selectedReason === item.value && { backgroundColor: theme.primary + '15' }
-                      ]}
-                      onPress={() => {
-                        setSelectedReason(item.value);
-                        setDropdownOpen(false);
-                      }}
-                    >
-                      <Text style={[styles.dropdownItemText, { color: theme.text }, selectedReason === item.value && { fontWeight: '600', color: theme.primary }]}>
-                        {item.label}
-                      </Text>
-                      {selectedReason === item.value && (
-                        <Ionicons name="checkmark" size={16} color={theme.primary} />
-                      )}
+                    <TouchableOpacity key={item.value} className="h-10 px-3 flex-row items-center justify-between" style={selectedReason === item.value ? { backgroundColor: theme.primary + '15' } : undefined} onPress={() => { setSelectedReason(item.value); setDropdownOpen(false); }}>
+                      <Text style={[{ color: theme.text }, selectedReason === item.value ? { fontWeight: '600', color: theme.primary } : {}]}>{item.label}</Text>
+                      {selectedReason === item.value && <Ionicons name="checkmark" size={16} color={theme.primary} />}
                     </TouchableOpacity>
                   ))}
                 </View>
               )}
             </View>
 
-            {/* Optional Context Field */}
-            <Text style={[styles.fieldLabel, { color: theme.text, marginTop: 16 }]}>
-              {t('promptDetail.additionalDetails')} <Text style={[styles.optionalText, { color: theme.subtext }]}>{t('promptDetail.optional')}</Text>
-            </Text>
-            
-            <TextInput
-              placeholder={t('promptDetail.detailsPlaceholder')}
-              placeholderTextColor={theme.subtext}
-              multiline
-              numberOfLines={4}
-              maxLength={500}
-              style={[styles.modalTextInput, { color: theme.text, borderColor: theme.border, backgroundColor: theme.background }]}
-              value={additionalDetails}
-              onChangeText={setAdditionalDetails}
-            />
-            
-            {/* Character tracker matching graphic blueprint specs */}
-            <Text style={[styles.charCounter, { color: theme.subtext }]}>
-              {additionalDetails.length}/500
-            </Text>
+            <Text className="font-semibold mt-4 mb-2" style={{ color: theme.text }}>{t('promptDetail.additionalDetails')} <Text className="text-xs" style={{ color: theme.subtext }}>{t('promptDetail.optional')}</Text></Text>
 
-            {/* Modal Execution Actions */}
-            <View style={styles.modalActionsRow}>
-              <TouchableOpacity 
-                style={[styles.modalCancelBtn, { borderColor: theme.border }]} 
-                onPress={() => setReportModalVisible(false)}
-              >
-                <Text style={[styles.modalCancelText, { color: theme.text }]}>{t('common.cancel')}</Text>
+            <TextInput placeholder={t('promptDetail.detailsPlaceholder')} placeholderTextColor={theme.subtext} multiline numberOfLines={4} maxLength={500} className="h-20 rounded-md px-3" style={{ color: theme.text, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.background, paddingTop: 10 }} value={additionalDetails} onChangeText={setAdditionalDetails} />
+
+            <Text className="text-sm text-right mt-2" style={{ color: theme.subtext }}>{additionalDetails.length}/500</Text>
+
+            <View className="flex-row mt-4 space-x-3">
+              <TouchableOpacity className="flex-1 h-11 rounded-full border justify-center items-center" style={{ borderColor: theme.border }} onPress={() => setReportModalVisible(false)}>
+                <Text style={{ color: theme.text }}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[
-                  styles.modalSubmitBtn, 
-                  { backgroundColor: selectedReason ? '#F4A261' : '#F4A26160' } // Smooth styled amber/orange button match
-                ]} 
-                disabled={!selectedReason}
-                onPress={handleSubmitReport}
-              >
-                <Text style={styles.modalSubmitText}>{t('promptDetail.submitReport')}</Text>
+              <TouchableOpacity className="flex-1 h-11 rounded-full justify-center items-center" style={{ backgroundColor: selectedReason ? '#F4A261' : '#F4A26160' }} disabled={!selectedReason} onPress={handleSubmitReport}>
+                <Text className="text-white font-semibold">{t('promptDetail.submitReport')}</Text>
               </TouchableOpacity>
             </View>
-
           </View>
         </View>
       </Modal>
-
     </View>
   );
 }
@@ -643,7 +554,7 @@ const styles = StyleSheet.create({
   commentDate: { fontSize: 10, marginTop: 1 },
   commentBodyText: { fontSize: 13, lineHeight: 18, paddingLeft: 4 },
 
-  // Report Modal (image_97a201.png specifications layout alignment)
+  // Report Modal
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', paddingHorizontal: 20 },
   modalContent: { borderRadius: 16, borderWidth: 1, padding: 20 },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },

@@ -10,7 +10,9 @@ import {
   PromptFolder,
   SavedPrompt,
   PaginatedResponse,
-  ReportReason
+  ReportReason,
+  ExplorePromptsParams,
+  ExplorePromptsResponse
 } from '../types';
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://app-copy-and-prompt-app-axveut-3748dd-212-47-65-107.nip.io/api';
@@ -314,10 +316,19 @@ class ApiService {
 
   // ========== COMMUNAUTÉ & INTERACTIONS (/prompts) ==========
 
-  async getCommunityPrompts(params?: { category?: string; search?: string; page?: number; limit?: number }): Promise<any> {
-    const response = await this.api.get('/prompts', { params });
+  /**
+   * Endpoint /prompts/explore : retourne les prompts publics paginés.
+   * Forme de la réponse: { prompts: ExplorePrompt[], total, page, per_page }
+   *
+   * IMPORTANT: on passe par `this.api` (et non une URL absolue construite à la main)
+   * pour bénéficier de l'intercepteur qui injecte le header X-App-Secret et le
+   * token Bearer. Un appel axios "nu" vers une URL externe à `this.api` perdrait
+   * ces deux headers et pourrait être rejeté (401/403) par le backend.
+   */
+  async getCommunityPrompts(params?: ExplorePromptsParams): Promise<ExplorePromptsResponse> {
+    const response = await this.api.get<ExplorePromptsResponse>('/prompts/explore', { params });
     return response.data;
-  } 
+  }
 
   async publishCommunityPrompt(payload: {
     title: string;

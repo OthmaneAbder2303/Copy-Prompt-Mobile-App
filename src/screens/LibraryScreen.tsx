@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import {
-  StyleSheet,
   View,
   Text,
   TextInput,
@@ -10,6 +9,9 @@ import {
   Alert,
   ScrollView,
   Modal,
+  Animated,
+  LayoutAnimation,
+  Platform,
 } from 'react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../services/ApiService';
 import { useTranslation } from 'react-i18next';
+import '../../global.css';
 
 type TabType = 'created' | 'saved' | 'followers' | 'following';
 
@@ -37,6 +40,13 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [prompts, setPrompts] = useState<any[]>([]);
+
+  // animated opacity/translate for prompts list entrance
+  const listAnim = React.useRef(new Animated.Value(0)).current;
+
+  React.useEffect(() => {
+    Animated.timing(listAnim, { toValue: prompts.length > 0 ? 1 : 0, duration: 360, useNativeDriver: true }).start();
+  }, [prompts]);
 
   // Gestion des dossiers structurés par objets (évite les bugs de clés et de suppression)
   const [folders, setFolders] = useState<UIComponentFolder[]>([]);
@@ -92,6 +102,8 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
   const loadPromptsData = async () => {
     try {
       setLoading(true);
+      // reset entrance animation
+      listAnim.setValue(0);
       const activeFolderId = selectedFolder.id === 'all' ? undefined : selectedFolder.id;
 
       if (activeTab === 'created') {
@@ -337,36 +349,44 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     return title.includes(searchQuery.toLowerCase()) || content.includes(searchQuery.toLowerCase());
   });
 
+  const selectFolder = (folder: any) => {
+    // animate layout for a nice iOS-like feel
+    if (Platform.OS === 'ios') LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    else LayoutAnimation.configureNext(LayoutAnimation.Presets.linear);
+    setSelectedFolder(folder);
+  };
+
   return (
-    <View style={[styles.mainContainer, { backgroundColor: theme.background, paddingTop: insets.top + 10 }]}>
+    <View className="flex-1" style={{ backgroundColor: theme.background, paddingTop: insets.top + 10 }}>
       
       {/* Top Header */}
-      <View style={styles.headerRow}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+      <View className="flex-row justify-between items-center px-5 mb-2">
+        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2">
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.mainTitle, { color: theme.text }]}>{t('library.title')}</Text>
-        <View style={{ width: 32 }} />
+        <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('library.title')}</Text>
+        <View className="w-8" />
       </View>
 
-      {/* Global metrics bar */}
+      {/* Global metrics bar
       <View style={styles.metricsContainer}>
         <Text style={[styles.metricsSub, { color: theme.subtext }]}>
           {t('library.metrics', counts)}
         </Text>
-      </View>
+      </View> */}
 
       {/* Primary Navigation Tabs */}
-      <View style={[styles.tabBarContainer, { borderBottomColor: theme.border }]}>
+      <View className="flex-row px-3 mb-3" style={{ borderBottomWidth: 1, borderBottomColor: theme.border }}>
         {(['created', 'saved', 'followers', 'following'] as TabType[]).map((tab) => {
           const isSelected = activeTab === tab;
           return (
             <TouchableOpacity
               key={tab}
               onPress={() => setActiveTab(tab)}
-              style={[styles.tabItem, isSelected && { borderBottomColor: theme.primary }]}
+              className="flex-1 items-center py-2"
+              style={isSelected ? { borderBottomWidth: 2, borderBottomColor: theme.primary } : { borderBottomWidth: 2, borderBottomColor: 'transparent' }}
             >
-              <Text style={[styles.tabText, { color: isSelected ? theme.primary : theme.subtext }]}>
+              <Text className="text-sm font-semibold" style={{ color: isSelected ? theme.primary : theme.subtext }}>
                 {t(`library.tabs.${tab}`)} ({counts[tab] ?? 0})
               </Text>
             </TouchableOpacity>
@@ -375,211 +395,140 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
       </View>
 
       {/* Horizontal Folders Carousel */}
-      <View style={styles.folderContainer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.folderScroll}>
-          
-          {/* Default "All Prompts" Object Trigger */}
-          <TouchableOpacity
-            onPress={() => setSelectedFolder({ id: 'all', name: 'All prompts', color: null })}
-            style={[
-              styles.folderBadge,
-              { backgroundColor: theme.card, borderColor: theme.border },
-              selectedFolder.id === 'all' && { backgroundColor: theme.primary, borderColor: theme.primary }
-            ]}
-          >
-            <Ionicons 
-              name="layers-outline" 
-              size={14} 
-              color={selectedFolder.id === 'all' ? '#FFF' : theme.primary} 
-              style={{ marginRight: 6 }} 
-            />
-            <Text style={[styles.folderText, { color: selectedFolder.id === 'all' ? '#FFF' : theme.text }]}>
-              {t('library.allPrompts')}
-            </Text>
-          </TouchableOpacity>
+      <View className="mb-3">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20 }}>
+           {/* Default "All Prompts" Object Trigger */}
+          <Animated.View style={{ transform: [{ scale: selectedFolder.id === 'all' ? 1.04 : 1 }], marginRight: 8 }}>
+            <TouchableOpacity onPress={() => selectFolder({ id: 'all', name: 'All prompts', color: null })} className="flex-row items-center px-4 py-2 rounded-full" style={{ backgroundColor: selectedFolder.id === 'all' ? theme.primary : theme.card, borderWidth: 1, borderColor: selectedFolder.id === 'all' ? theme.primary : theme.border }}>
+              <Ionicons name="layers-outline" size={14} color={selectedFolder.id === 'all' ? '#FFF' : theme.primary} style={{ marginRight: 6 }} />
+              <Text className="text-xs font-semibold" style={{ color: selectedFolder.id === 'all' ? '#FFF' : theme.text }}>{t('library.allPrompts')}</Text>
+            </TouchableOpacity>
+          </Animated.View>
+ 
+           {/* Pastilles de couleurs dynamiques mappées par objets uniques */}
+           {folders.map((folder) => {
+             const isFolderSelected = selectedFolder.id === folder.id;
+             const folderColor = folder.color || theme.primary;
 
-          {/* Pastilles de couleurs dynamiques mappées par objets uniques */}
-          {folders.map((folder) => {
-            const isFolderSelected = selectedFolder.id === folder.id;
-            const folderColor = folder.color || theme.primary;
+             return (
+              <Animated.View key={folder.id.toString()} style={{ transform: [{ scale: isFolderSelected ? 1.04 : 1 }], marginRight: 8 }}>
+                <TouchableOpacity onPress={() => selectFolder(folder)} onLongPress={() => handleFolderLongPress(folder)} delayLongPress={500} className="flex-row items-center px-4 py-2 rounded-full" style={{ backgroundColor: isFolderSelected ? theme.primary : theme.card, borderWidth: 1, borderColor: isFolderSelected ? theme.primary : theme.border }}>
+                  <View className="w-2.5 h-2.5 rounded-full mr-2" style={{ backgroundColor: isFolderSelected ? '#FFF' : folderColor }} />
+                  <Text className="text-xs font-semibold" style={{ color: isFolderSelected ? '#FFF' : theme.text }}>{folder.name}</Text>
+                </TouchableOpacity>
+              </Animated.View>
+             );
+           })}
 
-            return (
-              <TouchableOpacity
-                key={folder.id.toString()}
-                onPress={() => setSelectedFolder(folder)}
-                onLongPress={() => handleFolderLongPress(folder)}
-                delayLongPress={500} 
-                style={[
-                  styles.folderBadge,
-                  { backgroundColor: theme.card, borderColor: theme.border },
-                  isFolderSelected && { backgroundColor: theme.primary, borderColor: theme.primary }
-                ]}
-              >
-                <View 
-                  style={[
-                    styles.colorIndicator, 
-                    { backgroundColor: isFolderSelected ? '#FFF' : folderColor }
-                  ]} 
-                />
-                <Text style={[styles.folderText, { color: isFolderSelected ? '#FFF' : theme.text }]}>
-                  {folder.name}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-
-          <TouchableOpacity
-            onPress={() => {
-              setIsEditing(false);
-              setFolderModalVisible(true);
-            }}
-            style={[styles.folderBadge, { backgroundColor: theme.card, borderColor: theme.border, borderStyle: 'dashed' }]}
-          >
-            <Text style={[styles.folderText, { color: theme.primary }]}>
-              + {t('library.newFolder')}
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-
-      {/* Search Input */}
-      <View style={[styles.searchBarWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Animated.View style={{ marginRight: 8 }}>
+            <TouchableOpacity onPress={() => { setIsEditing(false); setFolderModalVisible(true); }} className="px-4 py-2 rounded-full" style={{ borderWidth: 1, borderStyle: 'dashed', borderColor: theme.border, backgroundColor: theme.card }}>
+              <Text className="text-xs font-semibold" style={{ color: theme.primary }}>+ {t('library.newFolder')}</Text>
+            </TouchableOpacity>
+          </Animated.View>
+         </ScrollView>
+       </View>
+ 
+       {/* Search Input */}
+      <View className="flex-row items-center rounded-lg px-3 h-10 mx-5 mb-4" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
         <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
-        <TextInput
-          placeholder={t('library.search')}
-          placeholderTextColor={theme.subtext}
-          style={[styles.searchInput, { color: theme.text }]}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-        />
+        <TextInput placeholder={t('library.search')} placeholderTextColor={theme.subtext} className="flex-1 text-sm" style={{ color: theme.text }} value={searchQuery} onChangeText={setSearchQuery} />
       </View>
 
       {/* Prompts Feed */}
       {loading ? (
-        <View style={styles.centerContainer}>
+        <View className="flex-1 justify-center items-center px-10">
           <ActivityIndicator size="large" color={theme.primary} />
         </View>
       ) : filteredPrompts.length === 0 ? (
-        <View style={styles.centerContainer}>
+        <View className="flex-1 justify-center items-center px-10">
           <Ionicons name="folder-open-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
-          <Text style={[styles.emptyText, { color: theme.subtext, textAlign: 'center' }]}>
-            {t('library.empty')}
-          </Text>
+          <Text className="text-sm mt-2 text-center" style={{ color: theme.subtext }}>{t('library.empty')}</Text>
         </View>
       ) : (
-        <View style={styles.listContainer}>
-          <FlatList
-            data={filteredPrompts}
-            keyExtractor={(item, index) => {
-              const promptData = item.prompt || item;
-              return promptData.id ? promptData.id.toString() : index.toString();
-            }}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-            renderItem={({ item }) => {
-              const promptData = item.prompt || item; 
-              const displayTitle = promptData.title || t('library.untitled');
-              const displayBody = promptData.content || '';
-              const categoryTag = promptData.category || t('library.general');
-              const authorName = promptData.author?.name || t('common.anonymous');
-              const averageRating = promptData.average_rating ?? '0.0';
+        <View className="flex-1 px-5">
+          <Animated.View style={{ opacity: listAnim, transform: [{ translateY: listAnim.interpolate({ inputRange: [0,1], outputRange: [8,0] }) }] }}>
+             <FlatList
+               data={filteredPrompts}
+               keyExtractor={(item, index) => {
+                 const promptData = item.prompt || item;
+                 return promptData.id ? promptData.id.toString() : index.toString();
+               }}
+               showsVerticalScrollIndicator={false}
+               contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+               renderItem={({ item }) => {
+                const promptData = item.prompt || item; 
+                const displayTitle = promptData.title || t('library.untitled');
+                const displayBody = promptData.content || '';
+                const categoryTag = promptData.category || t('library.general');
+                const authorName = promptData.author?.name || t('common.anonymous');
+                const averageRating = promptData.average_rating ?? '0.0';
 
-              return (
-                <TouchableOpacity 
-                  activeOpacity={0.8}
-                  onPress={() => handleViewDetails(item)} 
-                  style={[styles.promptCard, { backgroundColor: theme.card, borderColor: theme.border }]}
-                >
-                  <View style={styles.cardMain}>
-                    <View style={styles.titleRow}>
-                      <View style={{ flex: 1, paddingRight: 10 }}>
-                        <Text style={[styles.promptTitle, { color: theme.text }]} numberOfLines={1}>
-                          {displayTitle}
-                        </Text>
-                        <Text style={{ fontSize: 11, color: theme.subtext, marginTop: 2 }}>
-                          {t('library.byAuthor', { author: authorName })}
-                        </Text>
-                      </View>
-                      
-                      <TouchableOpacity style={{ padding: 4 }} onPress={() => handlePromptOptions(item)}>
-                        <Ionicons name="ellipsis-vertical" size={18} color={theme.subtext} />
-                      </TouchableOpacity>
-                    </View>
+                return (
+                  <TouchableOpacity activeOpacity={0.85} onPress={() => handleViewDetails(item)} className="rounded-xl border mb-3 overflow-hidden" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
+                    <Animated.View className="p-4" style={{ transform: [{ translateY: listAnim.interpolate({ inputRange: [0,1], outputRange: [6,0] }) }] }}>
+                     <View className="flex-row justify-between items-center mb-1">
+                       <View className="flex-1 pr-2">
+                         <Text className="text-base font-bold" numberOfLines={1} style={{ color: theme.text }}>{displayTitle}</Text>
+                         <Text className="text-xs mt-1" style={{ color: theme.subtext }}>{t('library.byAuthor', { author: authorName })}</Text>
+                       </View>
+                       <TouchableOpacity className="p-1" onPress={() => handlePromptOptions(item)}>
+                         <Ionicons name="ellipsis-vertical" size={18} color={theme.subtext} />
+                       </TouchableOpacity>
+                     </View>
 
-                    <Text style={[styles.promptDesc, { color: theme.subtext }]} numberOfLines={3}>
-                      {displayBody}
-                    </Text>
+                     <Text className="text-sm leading-5 mb-2" numberOfLines={3} style={{ color: theme.subtext }}>{displayBody}</Text>
 
-                    <View style={styles.tagRow}>
-                      {promptData.tags && promptData.tags.length > 0 ? (
-                        promptData.tags.slice(0, 3).map((tag: string, idx: number) => (
-                          <View key={idx} style={[styles.tagBadge, { backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }]}>
-                            <Text style={[styles.tagTextInner, { color: theme.text }]}>#{tag}</Text>
-                          </View>
-                        ))
-                      ) : (
-                        <View style={[styles.tagBadge, { backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }]}>
-                          <Text style={[styles.tagTextInner, { color: theme.text }]}>#{categoryTag.toLowerCase()}</Text>
-                        </View>
-                      )}
-                    </View>
+                     <View className="flex-row flex-wrap mb-3">
+                       {promptData.tags && promptData.tags.length > 0 ? (
+                         promptData.tags.slice(0, 3).map((tag: string, idx: number) => (
+                           <View key={idx} className="px-2 py-1 rounded mr-2 mb-2" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                             <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{tag}</Text>
+                           </View>
+                         ))
+                       ) : (
+                         <View className="px-2 py-1 rounded" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                           <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{categoryTag.toLowerCase()}</Text>
+                         </View>
+                       )}
+                     </View>
 
-                    <View style={[styles.cardFooter, { borderTopColor: theme.border }]}>
-                      <Text style={{ fontSize: 11, color: theme.primary, fontWeight: '600' }}>{t('library.viewDetails')}</Text>
-                      <View style={styles.ratingSection}>
-                        <Ionicons name="star" size={12} color="#FFB800" />
-                        <Text style={[styles.ratingText, { color: theme.text }]}> {averageRating}</Text>
-                      </View>
-                    </View>
-                  </View>
+                     <View className="flex-row justify-between items-center pt-2 mt-1" style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+                       <Text className="text-xs font-semibold" style={{ color: theme.primary }}>{t('library.viewDetails')}</Text>
+                       <View className="flex-row items-center">
+                         <Ionicons name="star" size={12} color="#FFB800" />
+                         <Text className="text-xs font-semibold ml-1" style={{ color: theme.text }}>{averageRating}</Text>
+                       </View>
+                     </View>
+                   </Animated.View>
                 </TouchableOpacity>
-              );
-            }}
-          />
+               );
+              }}
+            />
+          </Animated.View>
         </View>
-      )}
+       )}
 
       {/* Add / Rename Managed Modal Box */}
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={folderModalVisible}
-        onRequestClose={closeFolderModal}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Text style={[styles.modalTitle, { color: theme.text }]}>
-              {isEditing ? t('library.renameFolderTitle') : t('library.createFolderTitle')}
-            </Text>
-            
-            <TextInput
-              placeholder={t('library.folderNamePlaceholder')}
-              placeholderTextColor={theme.subtext}
-              style={[styles.modalInput, { color: theme.text, borderColor: theme.border, backgroundColor: isDarkMode ? 'rgba(0,0,0,0.2)' : '#FFF' }]}
-              value={newFolderName}
-              onChangeText={setNewFolderName}
-              autoFocus
-            />
-            
-            <Text style={[{ color: theme.subtext, marginTop: 10, marginBottom: 8 }]}>{t('library.color')}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
+      <Modal animationType="fade" transparent visible={folderModalVisible} onRequestClose={closeFolderModal}>
+        <View className="flex-1 justify-center px-6" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
+          <View className="rounded-xl p-5" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
+            <Text className="text-base font-bold" style={{ color: theme.text }}>{isEditing ? t('library.renameFolderTitle') : t('library.createFolderTitle')}</Text>
+
+            <TextInput placeholder={t('library.folderNamePlaceholder')} placeholderTextColor={theme.subtext} className="h-11 px-3 rounded-md border mt-4" style={{ color: theme.text, borderColor: theme.border, backgroundColor: isDarkMode ? 'rgba(0,0,0,0.08)' : '#FFF' }} value={newFolderName} onChangeText={setNewFolderName} autoFocus />
+
+            <Text className="text-sm mt-3 mb-2" style={{ color: theme.subtext }}>{t('library.color')}</Text>
+            <View className="flex-row flex-wrap mb-3">
               {colorOptions.map(c => (
-                <TouchableOpacity
-                  key={c}
-                  onPress={() => setNewFolderColor(c)}
-                  style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c, borderWidth: newFolderColor === c ? 2 : 1, borderColor: newFolderColor === c ? theme.primary : theme.border }}
-                />
+                <TouchableOpacity key={c} onPress={() => setNewFolderColor(c)} className="w-8 h-8 rounded-full mr-3 mb-3" style={{ backgroundColor: c, borderWidth: newFolderColor === c ? 2 : 1, borderColor: newFolderColor === c ? theme.primary : theme.border }} />
               ))}
             </View>
-            
-            <View style={styles.modalActions}>
-              <TouchableOpacity style={styles.cancelBtn} onPress={closeFolderModal}>
-                <Text style={{ color: theme.subtext, fontWeight: '600' }}>{t('common.cancel')}</Text>
+
+            <View className="flex-row justify-end space-x-3 mt-2">
+              <TouchableOpacity className="px-4 py-2" onPress={closeFolderModal}>
+                <Text className="font-semibold" style={{ color: theme.subtext }}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.saveBtn, { backgroundColor: theme.primary }]} onPress={handleSaveFolderAction}>
-                <Text style={{ color: '#FFF', fontWeight: '600' }}>
-                  {isEditing ? t('common.save') : t('common.create')}
-                </Text>
+              <TouchableOpacity className="px-4 py-2 rounded" style={{ backgroundColor: theme.primary }} onPress={handleSaveFolderAction}>
+                <Text className="font-semibold text-white">{isEditing ? t('common.save') : t('common.create')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -587,45 +536,5 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
       </Modal>
 
     </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  mainContainer: { flex: 1 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 },
-  backButton: { padding: 4 },
-  mainTitle: { fontSize: 20, fontWeight: '700' },
-  metricsContainer: { paddingHorizontal: 20, marginBottom: 16 },
-  metricsSub: { fontSize: 13, fontWeight: '500' },
-  tabBarContainer: { flexDirection: 'row', paddingHorizontal: 10, marginBottom: 14, borderBottomWidth: 1 },
-  tabItem: { flex: 1, alignItems: 'center', paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabText: { fontSize: 12, fontWeight: '600' },
-  folderContainer: { marginBottom: 12 },
-  folderScroll: { paddingHorizontal: 20, gap: 8 },
-  folderBadge: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1, marginRight: 6 },
-  colorIndicator: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
-  folderText: { fontSize: 12, fontWeight: '600' },
-  searchBarWrapper: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, borderWidth: 1, paddingHorizontal: 12, height: 40, marginHorizontal: 20, marginBottom: 16 },
-  searchInput: { flex: 1, fontSize: 13, paddingVertical: 0 },
-  listContainer: { flex: 1, paddingHorizontal: 20 },
-  centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 },
-  emptyText: { fontSize: 13, marginTop: 10 },
-  promptCard: { borderRadius: 12, borderWidth: 1, marginBottom: 12, overflow: 'hidden' },
-  cardMain: { padding: 14 },
-  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  promptTitle: { fontSize: 14, fontWeight: '700', flex: 1, paddingRight: 10 },
-  promptDesc: { fontSize: 12, lineHeight: 17, marginBottom: 10 },
-  tagRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
-  tagBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  tagTextInner: { fontSize: 10, fontWeight: '600' },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 10, borderTopWidth: 1, marginTop: 2 },
-  ratingSection: { flexDirection: 'row', alignItems: 'center' },
-  ratingText: { fontSize: 11, fontWeight: '600' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', paddingHorizontal: 24 },
-  modalContent: { borderRadius: 14, borderWidth: 1, padding: 20, gap: 16 },
-  modalTitle: { fontSize: 16, fontWeight: '700' },
-  modalInput: { height: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, fontSize: 14 },
-  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
-  cancelBtn: { paddingVertical: 10, paddingHorizontal: 14 },
-  saveBtn: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
-});
+   );
+ }
