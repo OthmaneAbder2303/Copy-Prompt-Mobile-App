@@ -199,6 +199,45 @@ function CommentCard({
   );
 }
 
+// ─── Bottom action row (auto-centers when only one button is present) ───────
+function BottomActionRow({ children }: { children: React.ReactNode }) {
+  const count = React.Children.toArray(children).filter(Boolean).length;
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(6)).current;
+
+  useEffect(() => {
+    opacity.setValue(0);
+    translateY.setValue(6);
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+    // Re-run the entrance animation whenever the button count changes
+    // (e.g. publish <-> unpublish toggling between 1 and 2 visible actions)
+  }, [count]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.bottomRow,
+        { opacity, transform: [{ translateY }] },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function PromptDetailScreen({ route, navigation }: { route: any; navigation: any }) {
   const promptData: ExplorePrompt = route.params.promptItem;
@@ -216,12 +255,29 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const [loadingComments, setLoadingComments] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [userRating, setUserRating] = useState<number>(0);
-  const [isPublished, setIsPublished] = useState(promptData.is_published ?? true);
+  const [isPublished, setIsPublished] = useState(promptData.is_published ?? false);
+  const [ownerActionLoading, setOwnerActionLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // id of the entry in the user's library if this prompt is already saved, else null
+  const [savedPromptId, setSavedPromptId] = useState<string | null>(null);
+  const [checkingSaved, setCheckingSaved] = useState(false);
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [selectedReason, setSelectedReason] = useState<string>('');
   const [additionalDetails, setAdditionalDetails] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [checkingReport, setCheckingReport] = useState(false);
+
+  // ─── Local copy of editable fields (so the screen reflects edits made via Update) ─
+  const [displayTitle, setDisplayTitle] = useState(promptData.title);
+  const [displayDescription, setDisplayDescription] = useState(promptData.description ?? '');
+  const [displayTags, setDisplayTags] = useState<string[]>(promptData.tags ?? []);
+
+  // ─── Edit prompt modal (title / description / tags) ─────────────────────
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editTitle, setEditTitle] = useState(promptData.title);
+  const [editDescription, setEditDescription] = useState(promptData.description ?? '');
+  const [editTags, setEditTags] = useState<string[]>(promptData.tags ?? []);
+  const [tagInput, setTagInput] = useState('');
 
   // Scroll-driven top bar opacity
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -246,6 +302,24 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     fetchComments();
   }, [promptId]);
 
+  // ─── Check if this prompt is already saved in the user's library ────────
+  useEffect(() => {
+    if (isOwner) return; // owners don't need the save/unsave button at all
+    const checkIfSaved = async () => {
+      try {
+        setCheckingSaved(true);
+        const saved = await ApiService.getSavedPrompts();
+        const match = (saved ?? []).find(sp => sp.prompt_id === promptId);
+        setSavedPromptId(match ? match.id : null);
+      } catch (err) {
+        console.error('Error checking saved status:', err);
+      } finally {
+        setCheckingSaved(false);
+      }
+    };
+    checkIfSaved();
+  }, [promptId, isOwner]);
+
   const reportReasonsList = [
     { label: t('promptDetail.reasons.inappropriate'), value: 'INAPPROPRIATE' },
     { label: t('promptDetail.reasons.spam'), value: 'SPAM' },
@@ -254,28 +328,29 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     { label: t('promptDetail.reasons.other'), value: 'OTHER' },
   ];
 
-  const handleTogglePublish = async () => {
-    const newStatus = !isPublished;
+  // ─── Unpublish: PATCH /prompts/{id}/unpublish ────────────────────────────
+  const handleUnpublish = () => {
     Alert.alert(
-      newStatus ? t('promptDetail.publishTitle') : t('promptDetail.unpublishTitle'),
-      newStatus ? t('promptDetail.publishMessage') : t('promptDetail.unpublishMessage'),
+      t('promptDetail.unpublishTitle'),
+      t('promptDetail.unpublishMessage'),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
           text: t('common.confirm'),
+          style: 'destructive',
           onPress: async () => {
             try {
-              if (newStatus) {
-                await ApiService.publishCommunityPrompt({ ...promptData, is_published: true });
-              } else {
-                await ApiService.unpublishPrompt(promptId);
-              }
-              setIsPublished(newStatus);
-              Alert.alert(t('common.success'), t('promptDetail.publishSuccess', {
-                status: newStatus ? t('promptDetail.published') : t('promptDetail.unpublished'),
-              }));
-            } catch (e) {
+              setOwnerActionLoading(true);
+              await ApiService.unpublishPrompt(promptId);
+              setIsPublished(false);
+              Alert.alert(
+                t('common.success'),
+                t('promptDetail.publishSuccess', { status: t('promptDetail.unpublished') })
+              );
+            } catch {
               Alert.alert(t('common.error'), t('promptDetail.actionFailed'));
+            } finally {
+              setOwnerActionLoading(false);
             }
           },
         },
@@ -283,31 +358,138 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
     );
   };
 
-  const handleUpdate = async () => {
+  // ─── Republish existing: PATCH /prompts/{id}/publish ────────────────────
+  // Uses updatePublishedPrompt which requires at least a title.
+  const handleRepublish = () => {
+    Alert.alert(
+      t('promptDetail.publishTitle'),
+      t('promptDetail.publishMessage'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.confirm'),
+          onPress: async () => {
+            try {
+              setOwnerActionLoading(true);
+              await ApiService.updatePublishedPrompt(promptId, {
+                title: displayTitle,
+                description: displayDescription || null,
+                tags: displayTags.length > 0 ? displayTags : null,
+              });
+              setIsPublished(true);
+              Alert.alert(
+                t('common.success'),
+                t('promptDetail.publishSuccess', { status: t('promptDetail.published') })
+              );
+            } catch {
+              Alert.alert(t('common.error'), t('promptDetail.actionFailed'));
+            } finally {
+              setOwnerActionLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  // ─── Open the edit modal, pre-filled with current values ────────────────
+  const handleUpdate = () => {
+    setEditTitle(displayTitle);
+    setEditDescription(displayDescription);
+    setEditTags(displayTags);
+    setTagInput('');
+    setEditModalVisible(true);
+  };
+
+  // ─── Add / remove tag chips in the edit modal ────────────────────────────
+  const handleAddTag = () => {
+    const cleaned = tagInput.trim().replace(/^#/, '');
+    if (!cleaned) return;
+    if (editTags.some(tg => tg.toLowerCase() === cleaned.toLowerCase())) {
+      setTagInput('');
+      return;
+    }
+    setEditTags(prev => [...prev, cleaned]);
+    setTagInput('');
+  };
+
+  const handleRemoveTag = (tag: string) => {
+    setEditTags(prev => prev.filter(tg => tg !== tag));
+  };
+
+  // ─── Submit the edited title / description / tags ────────────────────────
+  const handleSaveEdit = async () => {
+    if (!editTitle.trim()) {
+      Alert.alert(t('common.error'), t('promptDetail.titleRequired'));
+      return;
+    }
     try {
+      setOwnerActionLoading(true);
       await ApiService.updatePublishedPrompt(promptId, {
-        title: promptData.title,
-        description: promptData.description,
-        tags: promptData.tags,
+        title: editTitle.trim(),
+        description: editDescription.trim() || null,
+        tags: editTags.length > 0 ? editTags : null,
       });
+      setDisplayTitle(editTitle.trim());
+      setDisplayDescription(editDescription.trim());
+      setDisplayTags(editTags);
+      setEditModalVisible(false);
       Alert.alert(t('common.success'), t('promptDetail.updated'));
-    } catch (e) {
+    } catch {
       Alert.alert(t('common.error'), t('promptDetail.updateFailed'));
+    } finally {
+      setOwnerActionLoading(false);
     }
   };
 
   const showOwnerMenu = () => {
-    Alert.alert(t('promptDetail.ownerMenuTitle'), t('promptDetail.ownerMenuMessage'), [
-      { text: `✏️ ${t('promptDetail.updatePrompt')}`, onPress: handleUpdate },
-      {
-        text: isPublished
-          ? `🚫 ${t('promptDetail.unpublishCommunity')}`
-          : `🚀 ${t('promptDetail.publishCommunity')}`,
-        style: isPublished ? 'destructive' : 'default',
-        onPress: handleTogglePublish,
-      },
-      { text: t('common.cancel'), style: 'cancel' },
-    ]);
+    const publishToggleOption = isPublished
+      ? {
+          text: `🚫 ${t('promptDetail.unpublishCommunity')}`,
+          style: 'destructive' as const,
+          onPress: handleUnpublish,
+        }
+      : {
+          text: `🚀 ${t('promptDetail.publishCommunity')}`,
+          style: 'default' as const,
+          onPress: handleRepublish,
+        };
+
+    Alert.alert(
+      t('promptDetail.ownerMenuTitle'),
+      t('promptDetail.ownerMenuMessage'),
+      [
+        { text: `✏️ ${t('promptDetail.updatePrompt')}`, onPress: handleUpdate },
+        publishToggleOption,
+        { text: t('common.cancel'), style: 'cancel' },
+      ]
+    );
+  };
+
+  // ─── Save / Unsave to library (non-owner) ────────────────────────────────
+  const handleSavePrivately = async () => {
+    if (saving) return;
+    try {
+      setSaving(true);
+      if (savedPromptId) {
+        // already saved -> unsave it
+        await ApiService.removeSavedPrompt(savedPromptId);
+        setSavedPromptId(null);
+        Alert.alert(t('common.success'), t('promptDetail.removedFromLibrary'));
+      } else {
+        // not saved yet -> save it. savePromptToLibrary resolves with the new saved-prompt id.
+        const newSavedId = await ApiService.savePromptToLibrary(promptId, null);
+        setSavedPromptId(newSavedId ?? null);
+        Alert.alert(t('common.success'), t('promptDetail.savedToLibrary'));
+      }
+    } catch (err: any) {
+      Alert.alert(
+        t('common.error'),
+        savedPromptId ? t('promptDetail.unsaveError') : t('promptDetail.saveError')
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleAddComment = async () => {
@@ -444,13 +626,20 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           style={[styles.topBarTitle, { color: theme.text, opacity: topBarBg }]}
           numberOfLines={1}
         >
-          {promptData.title || t('promptDetail.title')}
+          {displayTitle || t('promptDetail.title')}
         </Animated.Text>
 
         <View style={styles.topBarRight}>
           {isOwner && (
-            <SpringPress onPress={showOwnerMenu} style={styles.iconBtn}>
-              <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
+            <SpringPress
+              onPress={ownerActionLoading ? undefined : showOwnerMenu}
+              style={styles.iconBtn}
+              disabled={ownerActionLoading}
+            >
+              {ownerActionLoading
+                ? <ActivityIndicator size="small" color={theme.text} />
+                : <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
+              }
             </SpringPress>
           )}
           <SpringPress onPress={handleReportPress} style={styles.iconBtn} disabled={checkingReport}>
@@ -471,18 +660,18 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         contentContainerStyle={{
           paddingTop: insets.top + 52,
           paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 40,
+          paddingBottom: insets.bottom + 100,
         }}
         showsVerticalScrollIndicator={false}
       >
         {/* Title block */}
         <FadeSlideIn delay={60}>
           <Text style={[styles.title, { color: theme.text }]}>
-            {promptData.title || t('promptDetail.untitled')}
+            {displayTitle || t('promptDetail.untitled')}
           </Text>
-          {promptData.description ? (
+          {displayDescription ? (
             <Text style={[styles.description, { color: theme.subtext }]}>
-              {promptData.description}
+              {displayDescription}
             </Text>
           ) : null}
           <Text style={[styles.dateText, { color: theme.subtext }]}>
@@ -552,7 +741,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           </SpringPress>
         </FadeSlideIn>
 
-        {/* Metrics row — compact single line */}
+        {/* Metrics row */}
         <FadeSlideIn delay={210}>
           <View style={[styles.metricsRow, { backgroundColor: theme.card, borderColor: theme.border }]}>
             {metrics.map((metric, i) => (
@@ -571,10 +760,10 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         </FadeSlideIn>
 
         {/* Tags */}
-        {promptData.tags && promptData.tags.length > 0 && (
+        {displayTags && displayTags.length > 0 && (
           <FadeSlideIn delay={270}>
             <View style={styles.tagWrapper}>
-              {promptData.tags.map((tag: string, index: number) => (
+              {displayTags.map((tag: string, index: number) => (
                 <View
                   key={index}
                   style={[styles.tagBadge, { backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }]}
@@ -632,7 +821,6 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
               {t('promptDetail.comments')} ({comments.length})
             </Text>
 
-            {/* Comment input */}
             <View style={[styles.commentInputWrapper, { backgroundColor: theme.card, borderColor: theme.border }]}>
               <TextInput
                 placeholder={t('promptDetail.writeComment')}
@@ -665,7 +853,6 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
               </View>
             </View>
 
-            {/* Comments list */}
             {loadingComments ? (
               <ActivityIndicator size="small" color={theme.primary} style={{ marginTop: 20 }} />
             ) : comments.length === 0 ? (
@@ -688,6 +875,94 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           </View>
         </FadeSlideIn>
       </Animated.ScrollView>
+
+      {/* ── Fixed bottom action bar ── */}
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            backgroundColor: theme.background,
+            borderTopColor: theme.border,
+            paddingBottom: insets.bottom > 0 ? insets.bottom + 4 : 10,
+          },
+        ]}
+      >
+        {isOwner ? (
+          <BottomActionRow>
+            <SpringPress
+              onPress={ownerActionLoading ? undefined : (isPublished ? handleUnpublish : handleRepublish)}
+              disabled={ownerActionLoading}
+              style={[
+                styles.bottomPill,
+                {
+                  backgroundColor: isPublished ? 'transparent' : theme.primary,
+                  borderWidth: 1,
+                  borderColor: isPublished ? '#FF3B30' : theme.primary,
+                },
+              ]}
+            >
+              {ownerActionLoading ? (
+                <ActivityIndicator size="small" color={isPublished ? '#FF3B30' : '#FFF'} />
+              ) : (
+                <>
+                  <Ionicons
+                    name={isPublished ? 'eye-off-outline' : 'earth-outline'}
+                    size={13}
+                    color={isPublished ? '#FF3B30' : '#FFF'}
+                  />
+                  <Text style={[styles.bottomPillText, { color: isPublished ? '#FF3B30' : '#FFF' }]}>
+                    {isPublished ? t('promptDetail.unpublishCommunity') : t('promptDetail.publishCommunity')}
+                  </Text>
+                </>
+              )}
+            </SpringPress>
+
+            <SpringPress
+              onPress={ownerActionLoading ? undefined : handleUpdate}
+              disabled={ownerActionLoading}
+              style={[styles.bottomPill, { borderWidth: 1, borderColor: theme.border }]}
+            >
+              <Ionicons name="create-outline" size={13} color={theme.text} />
+              <Text style={[styles.bottomPillText, { color: theme.text }]}>
+                {t('promptDetail.updatePrompt')}
+              </Text>
+            </SpringPress>
+          </BottomActionRow>
+        ) : (
+          <BottomActionRow>
+            <SpringPress
+              onPress={handleSavePrivately}
+              disabled={saving || checkingSaved}
+              style={[
+                styles.bottomPill,
+                savedPromptId
+                  ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#FF3B30' }
+                  : { backgroundColor: theme.primary },
+              ]}
+            >
+              {saving || checkingSaved ? (
+                <ActivityIndicator size="small" color={savedPromptId ? '#FF3B30' : '#FFF'} />
+              ) : (
+                <>
+                  <Ionicons
+                    name={savedPromptId ? 'bookmark' : 'bookmark-outline'}
+                    size={13}
+                    color={savedPromptId ? '#FF3B30' : '#FFF'}
+                  />
+                  <Text
+                    style={[
+                      styles.bottomPillText,
+                      { color: savedPromptId ? '#FF3B30' : '#FFF' },
+                    ]}
+                  >
+                    {savedPromptId ? t('promptDetail.unsave') : t('promptDetail.savePrivately')}
+                  </Text>
+                </>
+              )}
+            </SpringPress>
+          </BottomActionRow>
+        )}
+      </View>
 
       {/* ── Report Modal ── */}
       <Modal
@@ -808,6 +1083,160 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           </View>
         </View>
       </Modal>
+
+      {/* ── Edit Prompt Modal ── */}
+      <Modal
+        animationType="slide"
+        transparent
+        visible={editModalVisible}
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={[styles.modalTitle, { color: theme.text }]}>
+                  {t('promptDetail.editPrompt')}
+                </Text>
+                <Text style={[styles.modalSubtitle, { color: theme.subtext }]}>
+                  {t('promptDetail.editPromptSubtitle')}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setEditModalVisible(false)} style={styles.iconBtn}>
+                <Ionicons name="close" size={20} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Title */}
+              <Text style={[styles.modalLabel, { color: theme.text }]}>
+                {t('promptDetail.editTitleLabel')}{' '}
+                <Text style={{ color: '#FF3B30' }}>*</Text>
+              </Text>
+              <TextInput
+                value={editTitle}
+                onChangeText={setEditTitle}
+                placeholder={t('promptDetail.editTitlePlaceholder')}
+                placeholderTextColor={theme.subtext}
+                maxLength={120}
+                style={[
+                  styles.editTextInput,
+                  { color: theme.text, borderColor: theme.border, backgroundColor: theme.background },
+                ]}
+              />
+
+              {/* Description */}
+              <Text style={[styles.modalLabel, { color: theme.text, marginTop: 16 }]}>
+                {t('promptDetail.editDescriptionLabel')}{' '}
+                <Text style={[styles.optionalText, { color: theme.subtext }]}>
+                  {t('promptDetail.optional')}
+                </Text>
+              </Text>
+              <TextInput
+                value={editDescription}
+                onChangeText={setEditDescription}
+                placeholder={t('promptDetail.editDescriptionPlaceholder')}
+                placeholderTextColor={theme.subtext}
+                multiline
+                numberOfLines={3}
+                maxLength={300}
+                style={[
+                  styles.editTextArea,
+                  { color: theme.text, borderColor: theme.border, backgroundColor: theme.background },
+                ]}
+              />
+              <Text style={[styles.commentCharCount, { color: theme.subtext, textAlign: 'right', marginTop: 4 }]}>
+                {editDescription.length}/300
+              </Text>
+
+              {/* Tags */}
+              <Text style={[styles.modalLabel, { color: theme.text, marginTop: 12 }]}>
+                {t('promptDetail.editTagsLabel')}{' '}
+                <Text style={[styles.optionalText, { color: theme.subtext }]}>
+                  {t('promptDetail.optional')}
+                </Text>
+              </Text>
+
+              <View style={styles.tagInputRow}>
+                <TextInput
+                  value={tagInput}
+                  onChangeText={setTagInput}
+                  onSubmitEditing={handleAddTag}
+                  placeholder={t('promptDetail.editTagsPlaceholder')}
+                  placeholderTextColor={theme.subtext}
+                  maxLength={24}
+                  returnKeyType="done"
+                  style={[
+                    styles.tagInputField,
+                    { color: theme.text, borderColor: theme.border, backgroundColor: theme.background },
+                  ]}
+                />
+                <SpringPress onPress={handleAddTag} disabled={!tagInput.trim()}>
+                  <View
+                    style={[
+                      styles.tagAddBtn,
+                      { backgroundColor: tagInput.trim() ? theme.primary : theme.primary + '50' },
+                    ]}
+                  >
+                    <Ionicons name="add" size={18} color="#FFF" />
+                  </View>
+                </SpringPress>
+              </View>
+
+              {editTags.length > 0 && (
+                <View style={[styles.tagWrapper, { marginTop: 10, marginBottom: 4 }]}>
+                  {editTags.map(tag => (
+                    <View
+                      key={tag}
+                      style={[
+                        styles.editableTagBadge,
+                        { backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' },
+                      ]}
+                    >
+                      <Text style={[styles.tagText, { color: theme.text }]}>#{tag}</Text>
+                      <TouchableOpacity onPress={() => handleRemoveTag(tag)} style={{ marginLeft: 6 }}>
+                        <Ionicons name="close-circle" size={14} color={theme.subtext} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { borderColor: theme.border }]}
+                onPress={() => setEditModalVisible(false)}
+                disabled={ownerActionLoading}
+              >
+                <Text style={{ color: theme.text }}>{t('common.cancel')}</Text>
+              </TouchableOpacity>
+              <SpringPress
+                onPress={handleSaveEdit}
+                disabled={ownerActionLoading || !editTitle.trim()}
+                style={{ flex: 1 }}
+              >
+                <View
+                  style={[
+                    styles.modalSubmitBtn,
+                    { backgroundColor: theme.primary, opacity: editTitle.trim() ? 1 : 0.5 },
+                  ]}
+                >
+                  {ownerActionLoading ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Text style={styles.modalSubmitText}>{t('common.save')}</Text>
+                  )}
+                </View>
+              </SpringPress>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -837,7 +1266,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginHorizontal: 8,
   },
-  topBarRight: { flexDirection: 'row', alignItems: 'center' },
+  topBarRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   iconBtn: {
     width: 38,
     height: 38,
@@ -845,6 +1274,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  // Bottom action bar
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  bottomRowCentered: {
+    justifyContent: 'center',
+  },
+  bottomPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 40,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+  },
+  bottomPillText: { fontSize: 13, fontWeight: '600' },
 
   // Content
   title: { fontSize: 22, fontWeight: '800', marginBottom: 6 },
@@ -892,15 +1349,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     marginBottom: 16,
   },
-  metricItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  metricDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 28,
-  },
+  metricItem: { flex: 1, alignItems: 'center', gap: 2 },
+  metricDivider: { width: StyleSheet.hairlineWidth, height: 28 },
   metricValue: { fontSize: 13, fontWeight: '700' },
   metricLabel: { fontSize: 10 },
 
@@ -975,9 +1425,13 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.42)',
   },
   modalCard: {
+    width: '100%',
+    maxWidth: '100%',
+    alignSelf: 'center',
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
+    overflow: 'hidden',
   },
   modalHeader: {
     flexDirection: 'row',
@@ -998,12 +1452,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderWidth: 1,
   },
-  dropdownList: {
-    marginTop: 6,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 1,
-  },
+  dropdownList: { marginTop: 6, borderRadius: 10, overflow: 'hidden', borderWidth: 1 },
   dropdownItem: {
     height: 42,
     paddingHorizontal: 12,
@@ -1020,11 +1469,47 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     textAlignVertical: 'top',
   },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
+  editTextInput: {
+    height: 44,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    borderWidth: 1,
   },
+  editTextArea: {
+    height: 80,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    fontSize: 13,
+    borderWidth: 1,
+    textAlignVertical: 'top',
+  },
+  tagInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tagInputField: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    borderWidth: 1,
+  },
+  tagAddBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  editableTagBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 16 },
   modalCancelBtn: {
     flex: 1,
     height: 44,

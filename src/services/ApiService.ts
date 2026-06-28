@@ -33,14 +33,12 @@ class ApiService {
     });
 
     // ── Request interceptor ─────────────────────────────────────────────────
-    // Always use in-memory token if available, otherwise load from SecureStore.
-    // This prevents race conditions where this.token is stale or not yet set.
     this.api.interceptors.request.use(
       async (config) => {
         const token = this.token ?? await SecureStore.getItemAsync('userToken');
 
         if (token) {
-          this.token = token; // cache for subsequent requests
+          this.token = token;
           config.headers = config.headers
             ? AxiosHeaders.from(config.headers)
             : new AxiosHeaders();
@@ -52,8 +50,6 @@ class ApiService {
     );
 
     // ── Response interceptor ────────────────────────────────────────────────
-    // Automatically clear stale tokens on 401 so the app never gets stuck in
-    // a broken authenticated state with an invalid token.
     this.api.interceptors.response.use(
       (response) => response,
       async (error) => {
@@ -187,8 +183,6 @@ class ApiService {
   }
 
   async getUserProfile(): Promise<User> {
-    // Let errors throw — the response interceptor will clear tokens on 401,
-    // and the caller (AuthContext.initializeAuth) handles the failure gracefully.
     const response = await this.api.get('/user');
     await SecureStore.setItemAsync('userData', JSON.stringify(response.data));
     return response.data;
@@ -294,11 +288,37 @@ class ApiService {
     return response.data;
   }
 
-  async updatePublishedPrompt(promptId: string, updates: { title: string; description?: string | null; tags?: string[] | null }): Promise<string> {
+  /**
+   * PATCH /prompts/{id}
+   * Partially update prompt attributes (is_published, is_public).
+   * Returns { id: string; is_published: boolean }
+   */
+  async patchPrompt(
+    promptId: string,
+    payload: { is_published?: boolean; is_public?: boolean }
+  ): Promise<{ id: string; is_published: boolean }> {
+    const response = await this.api.patch(`/prompts/${promptId}`, payload);
+    return response.data;
+  }
+
+  /**
+   * PATCH /prompts/{id}/publish
+   * Publish an already-created prompt and update its metadata (title, description, tags).
+   * Returns the prompt ID as a string.
+   */
+  async updatePublishedPrompt(
+    promptId: string,
+    updates: { title: string; description?: string | null; tags?: string[] | null }
+  ): Promise<string> {
     const response = await this.api.patch(`/prompts/${promptId}/publish`, updates);
     return response.data;
   }
 
+  /**
+   * PATCH /prompts/{id}/unpublish
+   * Remove a prompt from the community feed.
+   * Returns { success: boolean }
+   */
   async unpublishPrompt(promptId: string): Promise<{ success: boolean }> {
     const response = await this.api.patch(`/prompts/${promptId}/unpublish`);
     return response.data;

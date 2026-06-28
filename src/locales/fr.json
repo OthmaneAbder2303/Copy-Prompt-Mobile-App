@@ -71,7 +71,22 @@
     "forYou": "Pour vous",
     "favorite": "Favoris",
     "likes": "j'aime",
-    "viewPdf": "Consulter le document PDF"
+    "viewPdf": "Consulter le document PDF",
+    "notifications": {
+        "title": "Notifications",
+        "pendingInvites": "Invitations en attente",
+        "loadMore": "Charger plus",
+        "suggestions": "Suggestions",
+        "mutualFollowers": "abonnés en commun",
+        "confirm": "Confirmer",
+        "delete": "Supprimer",
+        "follow": "Suivre",
+        "following": "Abonné",
+        "liked": "a aimé votre prompt",
+        "followed": "a commencé à vous suivre",
+        "commented": "a commenté votre publication",
+        "bookmarked": "a enregistré votre prompt"
+        }
   },
   "discover": {
     "title": "Explorer",
@@ -372,7 +387,22 @@
     "unpublishSuccess": "Prompt retiré avec succès",
     "deleteImpossible": "Impossible de supprimer",
     "updated": "Prompt mis à jour",
-    "updateFailed": "La mise à jour a échoué"
+    "updateFailed": "La mise à jour a échoué",
+    "savePrivately": "Enregistrer en privé",
+    "savedToLibrary": "Prompt enregistré dans ta bibliothèque.",
+    "saveError": "Impossible d'enregistrer le prompt.",
+    "unsave": "Retirer",
+    "removedFromLibrary": "Prompt retiré de ta bibliothèque.",
+    "unsaveError": "Impossible de retirer le prompt de ta bibliothèque.",
+    "editPrompt": "Modifier le prompt",
+    "editPromptSubtitle": "Mettre à jour le titre, la description et les tags",
+    "editTitleLabel": "Titre",
+    "editTitlePlaceholder": "Saisir un titre...",
+    "editDescriptionLabel": "Description",
+    "editDescriptionPlaceholder": "Décrivez ce que fait ce prompt...",
+    "editTagsLabel": "Tags",
+    "editTagsPlaceholder": "Ajouter un tag...",
+    "titleRequired": "Le titre est obligatoire."
   },
   "personas": {
     "title": "Mes contextes",

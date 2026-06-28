@@ -71,6 +71,13 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
   const [isPublishing, setIsPublishing] = useState(false);
   const [genOptionsVisible, setGenOptionsVisible] = useState(false);
 
+  // ─── Post-publish state ──────────────────────────────────────────────────
+  // Once a prompt is created via publishCommunityPrompt, we track its ID and
+  // published status so the owner can toggle without navigating away.
+  const [publishedPromptId, setPublishedPromptId] = useState<string | null>(null);
+  const [isPublishedState, setIsPublishedState] = useState(false);
+  const [togglingPublish, setTogglingPublish] = useState(false);
+
   useEffect(() => {
     const loadPersonas = async () => {
       try {
@@ -95,7 +102,6 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
   const promptTooLong = promptLength > PROMPT_MAX;
   const promptValid = promptLength >= PROMPT_MIN && promptLength <= PROMPT_MAX;
 
-  // ─── Exactly mirrors PromptEnhancerScreen.handleEnhance ──────────────────
   const handleEnhance = async () => {
     if (!prompt.trim()) return;
     if (promptTooShort) {
@@ -176,6 +182,10 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
     setNewTagInput('');
   };
 
+  // ─── Create + publish (or save private) ─────────────────────────────────
+  // Always calls POST /prompts/publish to create the prompt record.
+  // `is_published` / `is_public` control whether it appears in the community feed.
+  // After creation the returned ID is stored so the owner can toggle visibility.
   const handlePublish = async (shouldBePublic: boolean) => {
     if (!metaTitle.trim()) {
       Alert.alert(t('common.error'), t('enhancer.titleRequired'));
@@ -197,18 +207,76 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
         tags: metaTags.length > 0 ? metaTags : null,
         original_content: prompt.trim() || null,
       };
-      await ApiService.publishCommunityPrompt(payload);
+      const created = await ApiService.publishCommunityPrompt(payload);
+
+      // Store the ID so we can toggle publish state without navigating
+      if (created?.id) {
+        setPublishedPromptId(String(created.id));
+        setIsPublishedState(shouldBePublic);
+      }
+
       Alert.alert(
         t('common.success'),
         shouldBePublic ? t('enhancer.published') : t('enhancer.saved'),
       );
-      handleStartOver();
     } catch (err: any) {
       console.error('Submission error:', err);
       Alert.alert(t('common.error'), t('enhancer.publishError'));
     } finally {
       setIsPublishing(false);
     }
+  };
+
+  // ─── Toggle publish state for an already-created prompt ─────────────────
+  // Unpublish  → PATCH /prompts/{id}/unpublish
+  // Republish  → PATCH /prompts/{id}/publish  (publish existing, requires title)
+  const handleTogglePublish = async () => {
+    if (!publishedPromptId) return;
+
+    const willPublish = !isPublishedState;
+    const confirmTitle = willPublish
+      ? t('promptDetail.publishTitle')
+      : t('promptDetail.unpublishTitle');
+    const confirmMsg = willPublish
+      ? t('promptDetail.publishMessage')
+      : t('promptDetail.unpublishMessage');
+
+    Alert.alert(confirmTitle, confirmMsg, [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.confirm'),
+        style: willPublish ? 'default' : 'destructive',
+        onPress: async () => {
+          try {
+            setTogglingPublish(true);
+            if (willPublish) {
+              // Republish existing prompt: PATCH /prompts/{id}/publish
+              await ApiService.updatePublishedPrompt(publishedPromptId, {
+                title: metaTitle || t('enhancer.newPrompt'),
+                description: metaDescription || null,
+                tags: metaTags.length > 0 ? metaTags : null,
+              });
+            } else {
+              // Unpublish: PATCH /prompts/{id}/unpublish
+              await ApiService.unpublishPrompt(publishedPromptId);
+            }
+            setIsPublishedState(willPublish);
+            Alert.alert(
+              t('common.success'),
+              t('promptDetail.publishSuccess', {
+                status: willPublish
+                  ? t('promptDetail.published')
+                  : t('promptDetail.unpublished'),
+              })
+            );
+          } catch {
+            Alert.alert(t('common.error'), t('promptDetail.actionFailed'));
+          } finally {
+            setTogglingPublish(false);
+          }
+        },
+      },
+    ]);
   };
 
   const toggleListening = () => {
@@ -231,18 +299,13 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
     setMetaTags([]);
     setActiveSegment(null);
     setIsEditingText(false);
+    setPublishedPromptId(null);
+    setIsPublishedState(false);
     if (onEnhanced) onEnhanced(false);
   };
 
   return (
-    <View
-      style={[
-        styles.mainContainer,
-        {
-          backgroundColor: theme.background,
-        },
-      ]}
-    >
+    <View style={[styles.mainContainer, { backgroundColor: theme.background }]}>
       {/* ── ZONE DYNAMIQUE PRINCIPALE ── */}
       {!enhancedPrompt ? (
         <View style={styles.centerContent}>
@@ -286,7 +349,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
           </View>
         </View>
       ) : (
-        /* ── RESULTS SCROLL VIEW — structure identique à PromptEnhancerScreen ── */
+        /* ── RESULTS SCROLL VIEW ── */
         <ScrollView
           style={{ flex: 1, paddingHorizontal: 20, marginTop: 12 }}
           contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
@@ -561,13 +624,82 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
               ))}
             </View>
 
-            {isPublishing ? (
+            {isPublishing || togglingPublish ? (
               <ActivityIndicator
                 size="large"
                 color={theme.primary}
                 style={{ marginTop: 20 }}
               />
+            ) : publishedPromptId ? (
+              /* ── Owner controls after prompt creation ── */
+              <View style={styles.postPublishBlock}>
+                {/* Status badge */}
+                <View
+                  style={[
+                    styles.statusBadge,
+                    { backgroundColor: isPublishedState ? '#34C75918' : theme.border + '30' },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.statusDot,
+                      { backgroundColor: isPublishedState ? '#34C759' : theme.subtext },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { color: isPublishedState ? '#34C759' : theme.subtext },
+                    ]}
+                  >
+                    {isPublishedState
+                      ? t('promptDetail.published')
+                      : t('promptDetail.unpublished')}
+                  </Text>
+                </View>
+
+                {/* Toggle button */}
+                <TouchableOpacity
+                  onPress={handleTogglePublish}
+                  style={[
+                    styles.togglePublishBtn,
+                    {
+                      backgroundColor: isPublishedState
+                        ? '#FF3B3015'
+                        : theme.primary + '18',
+                      borderColor: isPublishedState ? '#FF3B30' : theme.primary,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={isPublishedState ? 'eye-off-outline' : 'earth-outline'}
+                    size={16}
+                    color={isPublishedState ? '#FF3B30' : theme.primary}
+                  />
+                  <Text
+                    style={[
+                      styles.togglePublishText,
+                      { color: isPublishedState ? '#FF3B30' : theme.primary },
+                    ]}
+                  >
+                    {isPublishedState
+                      ? t('promptDetail.unpublishCommunity')
+                      : t('promptDetail.publishCommunity')}
+                  </Text>
+                </TouchableOpacity>
+
+                {/* Start over */}
+                <TouchableOpacity
+                  onPress={handleStartOver}
+                  style={[styles.btnActionSecondary, { borderColor: theme.border, marginTop: 8 }]}
+                >
+                  <Text style={{ color: theme.text, fontWeight: '600' }}>
+                    {t('enhancer.startOver')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             ) : (
+              /* ── Initial publish/save buttons ── */
               <View style={styles.submissionRowButtons}>
                 <TouchableOpacity
                   onPress={() => handlePublish(false)}
@@ -591,7 +723,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
         </ScrollView>
       )}
 
-      {/* ── ZONE BASSE — structure 1:1 avec PromptEnhancerScreen ── */}
+      {/* ── ZONE BASSE ── */}
       {!enhancedPrompt && (
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -851,7 +983,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
 const styles = StyleSheet.create({
   mainContainer: { flex: 1 },
 
-  // Orb (état pré-génération)
+  // Orb
   centerContent: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
   centerOrbWrapper: { justifyContent: 'center', alignItems: 'center', width: '100%' },
   orbBackground: { width: 290, height: 290, borderRadius: 145, justifyContent: 'center', alignItems: 'center' },
@@ -901,11 +1033,36 @@ const styles = StyleSheet.create({
   editableTagBadge: { flexDirection: 'row', alignItems: 'center', paddingLeft: 10, paddingRight: 6, paddingVertical: 4, borderRadius: 12 },
   editableTagText: { fontSize: 11, fontWeight: '600' },
   removeTagX: { marginLeft: 4, padding: 2 },
+
+  // Post-publish owner controls
+  postPublishBlock: { gap: 10 },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    gap: 6,
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
+  statusText: { fontSize: 12, fontWeight: '700' },
+  togglePublishBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+  },
+  togglePublishText: { fontSize: 14, fontWeight: '700' },
+
   submissionRowButtons: { flexDirection: 'row', gap: 12, marginTop: 8 },
   btnActionSecondary: { flex: 1, height: 48, borderRadius: 24, borderWidth: 1, justifyContent: 'center', alignItems: 'center' },
   btnActionPrimary: { flex: 1, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
 
-  // ── Input bar — même structure que PromptEnhancerScreen ──
+  // Input bar
   searchBarWrapper: {
     flexDirection: 'row',
     alignItems: 'center',

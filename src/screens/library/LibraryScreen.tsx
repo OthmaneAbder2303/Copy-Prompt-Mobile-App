@@ -314,7 +314,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         text: t('common.delete'), style: 'destructive',
         onPress: async () => {
           try {
-            if (activeTab === 'saved') await ApiService.removeSavedPrompt(item.id);
+            if (activeTab === 'saved') await ApiService.removeSavedPrompt(item.saved_prompt_id);
             else await ApiService.unpublishPrompt(item.id);
             loadPromptsData();
             loadGlobalMetrics();

@@ -71,7 +71,22 @@
     "forYou": "For You",
     "favorite": "Favorite",
     "likes": "likes",
-    "viewPdf": "View PDF document"
+    "viewPdf": "View PDF document",
+    "notifications": {
+        "title": "Notifications",
+        "pendingInvites": "Pending Invites",
+        "loadMore": "Load more",
+        "suggestions": "Suggestions",
+        "mutualFollowers": "mutual followers",
+        "confirm": "Confirm",
+        "delete": "Delete",
+        "follow": "Follow",
+        "following": "Following",
+        "liked": "liked your prompt",
+        "followed": "started following you",
+        "commented": "commented on your post",
+        "bookmarked": "bookmarked your prompt"
+    }
   },
   "discover": {
     "title": "Explore",
@@ -372,7 +387,22 @@
     "unpublishSuccess": "Prompt removed successfully",
     "deleteImpossible": "Unable to delete",
     "updated": "Prompt updated",
-    "updateFailed": "Update failed"
+    "updateFailed": "Update failed",
+    "savePrivately": "Save privately",
+    "savedToLibrary": "Prompt saved to your library.",
+    "saveError": "Failed to save the prompt.",
+    "unsave": "Unsave",
+    "removedFromLibrary": "Prompt removed from your library.",
+    "unsaveError": "Failed to remove the prompt from your library.",
+    "editPrompt": "Edit prompt",
+    "editPromptSubtitle": "Update the title, description, and tags",
+    "editTitleLabel": "Title",
+    "editTitlePlaceholder": "Enter a title...",
+    "editDescriptionLabel": "Description",
+    "editDescriptionPlaceholder": "Describe what this prompt does...",
+    "editTagsLabel": "Tags",
+    "editTagsPlaceholder": "Add a tag...",
+    "titleRequired": "Title is required."
   },
   "personas": {
     "title": "My Contexts",
