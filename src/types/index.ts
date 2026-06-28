@@ -224,6 +224,8 @@ export interface ExplorePromptAuthor {
   exp: number;
   level: number;
   badge: string;
+  is_following?: boolean;
+  followers_count?: number;
 }
 
 export interface ExplorePrompt {

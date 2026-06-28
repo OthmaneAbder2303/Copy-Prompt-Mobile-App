@@ -22,7 +22,7 @@ import { Animated } from 'react-native';
 // Screen imports (ensure these paths exist in the project)
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
-import LibraryScreen from './src/screens/LibraryScreen';
+import LibraryScreen from './src/screens/library/LibraryScreen';
 import CreateScreen from './src/screens/create/CreateScreen';
 import DiscoverScreen from './src/screens/discover/DiscoverScreen';
 import ProfileScreen from './src/screens/profile/ProfileScreen';
@@ -33,6 +33,9 @@ import AnalyticsScreen from './src/screens/profile/AnalyticsScreen';
 import AuthPortalScreen from './src/screens/auth/AuthPortalScreen';
 // import FeedScreen from './src/screens/feed/FeedScreen';
 import FeedStack from './src/navigation/FeedStack';
+import CreateStack from './src/navigation/CreateStack';
+import DiscoverStack from './src/navigation/DiscoverStack';
+import LibraryStack from './src/navigation/LibraryStack';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -52,7 +55,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   }, [isVisible]);
 
   const navIcons: Record<string, { icon: any; iconOutline: any; labelKey: string }> = {
-    PromptEnhancer: { labelKey: 'nav.enhancer', icon: 'color-wand', iconOutline: 'color-wand-outline' },
+    Feed: { labelKey: 'nav.feed', icon: 'home', iconOutline: 'home-outline' },
     Library: { labelKey: 'nav.library', icon: 'folder-open', iconOutline: 'folder-open-outline' },
     Personas: { labelKey: 'nav.context', icon: 'people', iconOutline: 'people-outline' },
     Discover: { labelKey: 'nav.discover', icon: 'repeat', iconOutline: 'repeat-outline' },
@@ -133,10 +136,10 @@ function MainTabNavigator() {
         {(props) => <OnboardingScreen {...props} onComplete={() => props.navigation.navigate('PromptEnhancer')} />}
       </Tab.Screen>
       {/* <Tab.Screen name="PromptEnhancer" component={FeedScreen} /> */}
-      <Tab.Screen name="PromptEnhancer" component={FeedStack} />
-      <Tab.Screen name="Library" component={LibraryScreen} />
-      <Tab.Screen name="Create" component={CreateScreen} />
-      <Tab.Screen name="Discover" component={DiscoverScreen} />
+      <Tab.Screen name="Feed" component={FeedStack} />
+      <Tab.Screen name="Library" component={LibraryStack} />
+      <Tab.Screen name="Create" component={CreateStack} />
+      <Tab.Screen name="Discover" component={DiscoverStack} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
   );

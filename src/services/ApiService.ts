@@ -28,35 +28,51 @@ class ApiService {
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'X-App-Secret': APP_SECRET || '', // Validation de l'application cliente mobile
+        'X-App-Secret': APP_SECRET || '',
       }
     });
 
-    // Intercepteur pour injecter dynamiquement le token JWT Sanctum à chaque requête
+    // ── Request interceptor ─────────────────────────────────────────────────
+    // Always use in-memory token if available, otherwise load from SecureStore.
+    // This prevents race conditions where this.token is stale or not yet set.
     this.api.interceptors.request.use(
       async (config) => {
-        if (!this.token) {
-          this.token = await SecureStore.getItemAsync('userToken');
-        }
-        if (this.token) {
-          config.headers = config.headers ? AxiosHeaders.from(config.headers) : new AxiosHeaders();
-          config.headers.Authorization = `Bearer ${this.token}`;
+        const token = this.token ?? await SecureStore.getItemAsync('userToken');
+
+        if (token) {
+          this.token = token; // cache for subsequent requests
+          config.headers = config.headers
+            ? AxiosHeaders.from(config.headers)
+            : new AxiosHeaders();
+          config.headers.Authorization = `Bearer ${token}`;
         }
         return config;
       },
       (error) => Promise.reject(error)
+    );
+
+    // ── Response interceptor ────────────────────────────────────────────────
+    // Automatically clear stale tokens on 401 so the app never gets stuck in
+    // a broken authenticated state with an invalid token.
+    this.api.interceptors.response.use(
+      (response) => response,
+      async (error) => {
+        if (error.response?.status === 401) {
+          await this.clearTokens();
+        }
+        return Promise.reject(error);
+      }
     );
   }
 
   // ============================================================================
   // 🔒 GESTION DES JETONS & SECURE STORE
   // ============================================================================
-  
+
   async setTokens(accessToken: string, user: User) {
     this.token = accessToken;
     try {
       await SecureStore.setItemAsync('userToken', accessToken);
-      // Sauvegarde de l'utilisateur complet sous forme de chaîne JSON
       await SecureStore.setItemAsync('userData', JSON.stringify(user));
     } catch (error) {
       console.error('Error storing auth data securely:', error);
@@ -76,13 +92,12 @@ class ApiService {
     this.token = null;
     try {
       await SecureStore.deleteItemAsync('userToken');
-      await SecureStore.deleteItemAsync('userData'); // Nettoyage complet
+      await SecureStore.deleteItemAsync('userData');
     } catch (error) {
       console.error('Error clearing secure storage:', error);
     }
   }
 
-  // Permet de mettre à jour la persistance locale (utile après modification du profil ou synchronisation contextuelle)
   async updateUserLocalData(updatedUser: User): Promise<void> {
     try {
       await SecureStore.setItemAsync('userData', JSON.stringify(updatedUser));
@@ -92,14 +107,13 @@ class ApiService {
   }
 
   // ============================================================================
-  // 🔒 AUTHENTIFICATION REELLE (MOBILE_AUTH_CONTROLLER)
+  // 🔒 AUTHENTIFICATION
   // ============================================================================
-  
+
   private async handleAuthSuccess(data: any): Promise<AuthResponse> {
     const tokenStr = data.token || data.access_token;
     const rawUser = data.user;
 
-    // Propagation dynamique de l'intégralité des propriétés renvoyées par le backend Laravel
     const user: User = {
       ...rawUser,
       id: Number(rawUser.id),
@@ -114,17 +128,12 @@ class ApiService {
       full_name: rawUser.full_name || null,
       website: rawUser.website || null,
       location: rawUser.location || null,
-      
-      // Contexte professionnel direct
       job_title: rawUser.job_title || null,
       sector: rawUser.sector || null,
       company_description: rawUser.company_description || null,
-
-      // Statistiques et compteurs réels traqués
       prompts_created_today: Number(rawUser.prompts_created_today || 0),
       total_prompts_created: Number(rawUser.total_prompts_created || 0),
       total_views: Number(rawUser.total_views || 0),
-      
       auth_provider: 'Email',
       timezone: 'Europe/Paris'
     };
@@ -154,84 +163,42 @@ class ApiService {
   }
 
   async register(email: string, password: string, name: string): Promise<AuthResponse> {
-    // Ajout automatique du champ de confirmation obligatoire exigé par Laravel
-    const response = await this.api.post('/auth/register', { 
-      email, 
-      password, 
-      password_confirmation: password, 
-      name 
+    const response = await this.api.post('/auth/register', {
+      email,
+      password,
+      password_confirmation: password,
+      name
     });
     return this.handleAuthSuccess(response.data);
   }
 
   async signout(): Promise<void> {
-  try {
-    // 1. Récupérez le token depuis votre stockage juste avant l'appel (adaptez selon votre méthode)
-    const token = await this.getStoredAccessToken(); 
-
-    await this.api.post('/auth/logout', {}, {
-      withCredentials: true,
-      // On force le header ici pour s'assurer que le serveur reçoit de quoi vous identifier
-      headers: token ? {
-        'Authorization': `Bearer ${token}`
-      } : {}
-    });
-  } catch (error) {
-    // On garde le bypass visuel pour l'expérience utilisateur
-    console.log("Signout API returned 401 or failed, clearing local state anyway.");
-  } finally {
-    // Nettoyage local obligatoire
-    await this.clearTokens();
+    try {
+      const token = await this.getStoredAccessToken();
+      await this.api.post('/auth/logout', {}, {
+        withCredentials: true,
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
+    } catch (error) {
+      console.log("Signout API returned 401 or failed, clearing local state anyway.");
+    } finally {
+      await this.clearTokens();
+    }
   }
-}
 
   async getUserProfile(): Promise<User> {
-    // Lecture dynamique des données stockées localement à l'initialisation de l'application
-    try {
-      const storedUser = await SecureStore.getItemAsync('userData');
-      if (storedUser) {
-        return JSON.parse(storedUser) as User;
-      }
-    } catch (error) {
-      console.error('Erreur lors de la lecture du profil local:', error);
-    }
-
-    // Fallback d'initialisation par défaut
-    return {
-      id: 0,
-      email: '',
-      name: 'Utilisateur Invité',
-      username: '',
-      full_name: null,
-      role: 'USER',
-      plan: 'FREE',
-      subscription_status: 'inactive',
-      locale: 'fr',
-      theme: 'system',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      avatar_url: null,
-      bio: null,
-      website: null,
-      location: null,
-      job_title: null,
-      sector: null,
-      company_description: null,
-      prompts_created_today: 0,
-      total_prompts_created: 0,
-      total_views: 0,
-      total_earnings: '0.00',
-      claimed_earnings: '0.00',
-      show_stats: true,
-      weekly_digest: false
-    };
+    // Let errors throw — the response interceptor will clear tokens on 401,
+    // and the caller (AuthContext.initializeAuth) handles the failure gracefully.
+    const response = await this.api.get('/user');
+    await SecureStore.setItemAsync('userData', JSON.stringify(response.data));
+    return response.data;
   }
 
   // ============================================================================
-  // 🌐 ENDPOINTS LARAVEL BACKEND RECONSTRUCTS (STATELESS VIA API PREFIX)
+  // 🌐 ENDPOINTS BACKEND
   // ============================================================================
 
-  // ========== MOTEUR D'OPTIMISATION & PROMPTS CONNECTÉS / GUEST ==========
+  // ========== PROMPTS ==========
 
   async guestImprovePrompt(text: string): Promise<{ d: string }> {
     const response = await this.api.post('/prompts/guest-improve', { prompt: text });
@@ -252,7 +219,6 @@ class ApiService {
     return response.data;
   }
 
-  // title and description
   async generateMeta(text: string): Promise<{ title: string; description: string }> {
     const response = await this.api.post('/prompts/generate-meta', { prompt: text });
     return response.data;
@@ -263,12 +229,10 @@ class ApiService {
     return response.data;
   }
 
-  // ========== HISTORIQUE DE PROMPTS (/prompts/history) ==========
+  // ========== HISTORIQUE ==========
 
   async getPromptHistory(page = 1, limit = 20): Promise<PaginatedResponse<PromptHistory>> {
-    const response = await this.api.get('/prompts/history', {
-      params: { page, limit }
-    });
+    const response = await this.api.get('/prompts/history', { params: { page, limit } });
     return response.data;
   }
 
@@ -284,7 +248,7 @@ class ApiService {
     return response.data;
   }
 
-  // ========== CONTEXTES / PERSONAS (/contexts) ==========
+  // ========== CONTEXTES / PERSONAS ==========
 
   async getPersonas(): Promise<Persona[]> {
     const response = await this.api.get('/contexts');
@@ -296,12 +260,7 @@ class ApiService {
   }
 
   async createPersona(title: string, content: string, description: string | null, category: string | null): Promise<Persona> {
-    const response = await this.api.post('/contexts', {
-      title,
-      content,
-      description,
-      category
-    });
+    const response = await this.api.post('/contexts', { title, content, description, category });
     return response.data;
   }
 
@@ -314,17 +273,8 @@ class ApiService {
     await this.api.delete(`/contexts/${personaId}`);
   }
 
-  // ========== COMMUNAUTÉ & INTERACTIONS (/prompts) ==========
+  // ========== COMMUNAUTÉ & INTERACTIONS ==========
 
-  /**
-   * Endpoint /prompts/explore : retourne les prompts publics paginés.
-   * Forme de la réponse: { prompts: ExplorePrompt[], total, page, per_page }
-   *
-   * IMPORTANT: on passe par `this.api` (et non une URL absolue construite à la main)
-   * pour bénéficier de l'intercepteur qui injecte le header X-App-Secret et le
-   * token Bearer. Un appel axios "nu" vers une URL externe à `this.api` perdrait
-   * ces deux headers et pourrait être rejeté (401/403) par le backend.
-   */
   async getCommunityPrompts(params?: ExplorePromptsParams): Promise<ExplorePromptsResponse> {
     const response = await this.api.get<ExplorePromptsResponse>('/prompts/explore', { params });
     return response.data;
@@ -382,12 +332,17 @@ class ApiService {
     return response.data;
   }
 
+  async getPromptComments(promptId: string): Promise<PromptComment[]> {
+    const response = await this.api.get(`/prompts/${promptId}/comments`);
+    return response.data;
+  }
+
   async addPromptComment(promptId: string, content: string): Promise<PromptComment> {
     const response = await this.api.post(`/prompts/${promptId}/comments`, { content });
     return response.data;
   }
 
-  // ========== DOSSIERS & BIBLIOTHÈQUE (/library) ==========
+  // ========== DOSSIERS & BIBLIOTHÈQUE ==========
 
   async getFolders(): Promise<PromptFolder[]> {
     const response = await this.api.get('/library/folders');
@@ -448,6 +403,18 @@ class ApiService {
     const response = await this.api.get('/library/created', {
       params: folderId !== undefined ? { folder_id: folderId } : undefined
     });
+    return response.data;
+  }
+
+  // ========== SOCIAL — FOLLOWERS / FOLLOWING (/users) ==========
+
+  async getFollowers(): Promise<any[]> {
+    const response = await this.api.get('/users/followers');
+    return response.data;
+  }
+
+  async getFollowing(): Promise<any[]> {
+    const response = await this.api.get('/users/following');
     return response.data;
   }
 

@@ -18,6 +18,7 @@
     "version": "Version 1.0.0"
   },
   "nav": {
+    "feed": "Flux",
     "enhancer": "Optimiser",
     "library": "Bibliothèque",
     "discover": "Explorer",
@@ -66,12 +67,39 @@
     "creative": "Créatif",
     "technical": "Technique"
   },
+  "feed": {
+    "forYou": "Pour vous",
+    "favorite": "Favoris",
+    "likes": "j'aime",
+    "viewPdf": "Consulter le document PDF"
+  },
   "discover": {
     "title": "Explorer",
     "heading": "Explorer les prompts",
     "subtitle": "Découvrez les meilleurs prompts créés par la communauté. Recherchez, copiez et utilisez-les directement avec votre IA préférée.",
+    "rails": {
+      "topUsers": "Top users",
+      "topPrompts": "Top prompts",
+      "topContexts": "Top content"
+    },
+    "seeAll": "Voir tout",
+    "resultsCount": "{{count}} résultats",
+    "promptBadge": "Prompt",
+    "chars": "caract.",
     "search": "Rechercher des prompts communautaires...",
-    "filters": "Filtres",
+    "filters": {
+      "title": "Filtres",
+      "reset": "Réinitialiser",
+      "tags": "Tags",
+      "tagsPlaceholder": "Ajouter un tag (ex. marketing)",
+      "sortBy": "Trier par",
+      "new": "Les plus récents",
+      "mostCopied": "Les plus copiés",
+      "apply": "Appliquer",
+      "prompts": "Prompts",
+      "content": "Contenu",
+      "contributors": "Contributeurs"
+    },
     "empty": "Aucun prompt trouvé pour ces critères.",
     "sortedBy": "Trié par :",
     "newest": "Plus récents",
@@ -129,7 +157,9 @@
     "renameFolderTitle": "Renommer le dossier",
     "createFolderTitle": "Créer un nouveau dossier",
     "folderNamePlaceholder": "Nom du dossier (ex. Prompts code)",
-    "color": "Couleur"
+    "color": "Couleur",
+    "noFollowers": "Vous n'avez pas encore d'abonnés.",
+    "noFollowing": "Vous ne suivez personne pour le moment."
   },
   "enhancer": {
     "title": "Copy & Prompt",
@@ -167,7 +197,26 @@
     "published": "Prompt publié dans la communauté !",
     "saved": "Prompt enregistré avec succès.",
     "publishError": "Impossible de publier ou d'enregistrer le prompt.",
-    "copied": "Prompt optimisé copié !"
+    "copied": "Prompt optimisé copié !",
+    "promptTooShort": "Minimum {{min}} caractères requis.",
+    "promptTooLong": "Maximum {{max}} caractères autorisés."
+  },
+  "createScreen": {
+    "modePrompt": "Prompt",
+    "modeContext": "Contexte",
+    "infoPrompt": "Un prompt est une instruction réutilisable que vous partagez avec la communauté.",
+    "infoContext": "Un contexte définit votre profil professionnel afin que Claude réponde toujours à vos besoins.",
+    "history": "Historique",
+    "search": "Recherche...",
+    "noDate": "Aucune date",
+    "sections": { "prompts": "Prompts", "contexts": "Contexts" },
+    "emptyTitle": "Sans titre",
+    "created": "Créé le : ",
+    "modified": "Modifié le : "
+    },
+    "contextHome": {
+    "title": "Créer un nouveau contexte",
+    "button": "Démarrer l'assistant"
   },
   "profile": {
     "title": "Profil",
@@ -461,5 +510,15 @@
         ]
       }
     ]
-  }
+  },
+  "contextDetail": {
+    "title": "Détails du contexte", 
+    "descriptionLabel": "Description",
+    "contentLabel": "Contenu"
+  },
+  "userProfile": {
+    "follow": "Suivre",
+    "following": "Abonnements"
+}
+
 }

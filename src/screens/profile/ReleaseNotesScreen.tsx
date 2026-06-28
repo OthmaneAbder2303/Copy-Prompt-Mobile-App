@@ -4,7 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import '../../global.css';
+import '../../../global.css';
 
 export default function ReleaseNotesScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();

@@ -15,7 +15,7 @@ import { useTheme } from '../../context/ThemeContext'; // Consommation du thème
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // Gestion dynamique des encoches et barres système
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import '../../global.css';
+import '../../../global.css';
 
 export default function AuthPortalScreen() {
   const { login, register, loading, error, clearError, installationConfig } = useAuth();

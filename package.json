@@ -22,6 +22,7 @@
     "expo-dev-client": "~56.0.20",
     "expo-document-picker": "^56.0.4",
     "expo-file-system": "^56.0.8",
+    "expo-haptics": "~56.0.3",
     "expo-image-picker": "^56.0.18",
     "expo-modules-core": "~56.0.17",
     "expo-secure-store": "~56.0.4",
@@ -34,10 +35,11 @@
     "react-i18next": "^17.0.8",
     "react-native": "0.85.3",
     "react-native-gesture-handler": "~2.31.1",
-    "react-native-reanimated": "^4.4.1",
+    "react-native-modal": "^14.0.0-rc.1",
+    "react-native-reanimated": "^4.3.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "4.25.2",
-    "react-native-worklets": "^0.9.2"
+    "react-native-worklets": "^0.8.1"
   },
   "devDependencies": {
     "@types/react": "~19.2.14",

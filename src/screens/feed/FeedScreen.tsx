@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { t } from 'i18next';
 
 const { width } = Dimensions.get('window');
 const HEADER_HEIGHT = 72;
@@ -117,7 +118,9 @@ function FeedPost({ item, index, theme }: any) {
 
       {/* 4. Likes */}
       <View className="px-3 mb-3">
-        <Text className="font-bold text-sm" style={{ color: theme.text }}>{likeCount} likes</Text>
+        <Text className="font-bold text-sm" style={{ color: theme.text }}>
+          {likeCount} {t('feed.likes')}
+        </Text>
       </View>
 
       {/* 5. Assets (tout en bas) */}
@@ -135,7 +138,7 @@ function FeedPost({ item, index, theme }: any) {
               {asset.type === 'pdf' && (
                 <View className="p-4 rounded-lg bg-gray-100 flex-row items-center">
                   <Ionicons name="document-text" size={24} color={theme.primary} />
-                  <Text className="ml-3 font-semibold">Consulter le document PDF</Text>
+                  <Text className="ml-3 font-semibold">{t('feed.viewPdf')}</Text>
                 </View>
               )}
             </View>
@@ -233,7 +236,7 @@ export default function FeedScreen({ navigation }: any) {
                       className="font-bold text-base"
                       style={{ color: theme.text, opacity: feedType === 'forYou' ? 1 : 0.45 }}
                     >
-                      For You
+                      {t('feed.forYou')}
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity onPress={() => switchTab('favorite')} style={{ width: TAB_WIDTH, alignItems: 'center' }}>
@@ -241,7 +244,7 @@ export default function FeedScreen({ navigation }: any) {
                       className="font-bold text-base"
                       style={{ color: theme.text, opacity: feedType === 'favorite' ? 1 : 0.45 }}
                     >
-                      Favorite
+                      {t('feed.favorite')}
                     </Text>
                   </TouchableOpacity>
                 </View>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   View,
@@ -10,273 +10,631 @@ import {
   Alert,
   Share,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../../services/ApiService';
-import { ExplorePrompt } from '../../types';
+import { ExplorePrompt, ExplorePromptAuthor, Persona } from '../../types';
 import { useTranslation } from 'react-i18next';
+import FilterBottomSheet, { DiscoverFilters, FilterTab } from './FilterBottomSheet';
 
-// Nombre de résultats chargés par requête (pas de pagination/scroll infini :
-// on charge directement un lot large de résultats).
-const PER_PAGE = 50;
+const PER_PAGE = 100;
+const RAIL_SIZE = 10;
+
+type ViewMode = 'home' | 'results';
+
+const DEFAULT_FILTERS: DiscoverFilters = {
+  tab: 'PROMPTS',
+  tags: [],
+  sort: 'NEW',
+};
+
+const HORIZONTAL_CARD_WIDTH = 260;
 
 export default function DiscoverScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const { t, i18n } = useTranslation();
 
-  // États pour stocker les prompts typés selon la réponse réelle de /prompts/explore
   const [prompts, setPrompts] = useState<ExplorePrompt[]>([]);
+  const [contexts, setContexts] = useState<Persona[]>([]);
   const [total, setTotal] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  
-  // États pour les filtres et la recherche
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+
+  const [viewMode, setViewMode] = useState<ViewMode>('home');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [filters, setFilters] = useState<DiscoverFilters>(DEFAULT_FILTERS);
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
 
-  // Liste des catégories conformes aux énumérations attendues par l'API
-  const categories = [
-    { id: 'All', labelKey: 'categories.all' },
-    { id: 'GENERAL_CHAT', labelKey: 'categories.general_chat' },
-    { id: 'IMAGE_GENERATION', labelKey: 'categories.image_generation' },
-    { id: 'VIDEO_GENERATION', labelKey: 'categories.video_generation' },
-    { id: 'CODE_GENERATION', labelKey: 'categories.code_generation' },
-    { id: 'REASONING', labelKey: 'categories.reasoning' },
-    { id: 'DATA_ANALYSIS', labelKey: 'categories.data_analysis' },
-    { id: 'STRATEGY', labelKey: 'categories.strategy' },
-    { id: 'ROLEPLAY', labelKey: 'categories.roleplay' },
-    { id: 'OTHER', labelKey: 'categories.other' },
-  ];
+  // Tracks which user IDs the current user is following, loaded once on mount.
+  const [followingIds, setFollowingIds] = useState<Set<number>>(new Set());
 
-  // Fonction de récupération des données connectée à l'ApiService (/prompts/explore)
+  // ── DATA FETCHING ──────────────────────────────────────────────────────────
+
   const fetchCommunityData = async (isRefreshing = false) => {
     if (isRefreshing) setRefreshing(true);
     else setLoading(true);
 
     try {
-      const params: { category?: string; search?: string; page?: number; per_page?: number } = {
-        page: 1,
-        per_page: PER_PAGE,
-      };
+      const [promptsRes, followingRes] = await Promise.allSettled([
+        ApiService.getCommunityPrompts({ page: 1, per_page: PER_PAGE }),
+        ApiService.getFollowing(),
+      ]);
 
-      if (selectedCategory !== 'All') {
-        params.category = selectedCategory;
+      if (promptsRes.status === 'fulfilled') {
+        setPrompts(Array.isArray(promptsRes.value?.prompts) ? promptsRes.value.prompts : []);
+        setTotal(typeof promptsRes.value?.total === 'number' ? promptsRes.value.total : 0);
+      } else {
+        setPrompts([]);
       }
-      if (searchQuery.trim() !== '') {
-        params.search = searchQuery.trim();
+
+      if (followingRes.status === 'fulfilled') {
+        // The API may return objects with an `id` field; normalise to a Set of numbers.
+        const ids = (followingRes.value ?? []).map((u: any) => Number(u.id ?? u));
+        setFollowingIds(new Set(ids));
       }
 
-      // La réponse de /prompts/explore a la forme : { prompts, total, page, per_page }
-      const response = await ApiService.getCommunityPrompts(params);
-
-      setPrompts(Array.isArray(response?.prompts) ? response.prompts : []);
-      setTotal(typeof response?.total === 'number' ? response.total : 0);
+      setContexts([]);
     } catch (error) {
-      console.error('Erreur lors du chargement des prompts publics:', error);
+      console.error('Erreur chargement discover:', error);
       setPrompts([]);
-      setTotal(0);
+      setContexts([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
-  // Recharger dès que la catégorie sélectionnée change
-  useEffect(() => {
-    fetchCommunityData();
-  }, [selectedCategory]);
+  useEffect(() => { fetchCommunityData(); }, []);
 
-  const handleCopy = async (item: ExplorePrompt) => {
-    const textToCopy = item.content || item.description || '';
-    await Clipboard.setStringAsync(textToCopy);
-    
+  // ── DERIVED DATA ──────────────────────────────────────────────────────────
+
+  const topPrompts = useMemo(() =>
+    [...prompts]
+      .sort((a, b) => (b.copies_count + b.likes_count + b.views) - (a.copies_count + a.likes_count + a.views))
+      .slice(0, RAIL_SIZE),
+    [prompts]);
+
+  const topUsers = useMemo(() => {
+    const byAuthor = new Map<number, ExplorePromptAuthor & { promptCount: number }>();
+    for (const p of prompts) {
+      if (!p.author) continue;
+      const existing = byAuthor.get(p.author.id);
+      if (existing) existing.promptCount += 1;
+      else byAuthor.set(p.author.id, { ...p.author, promptCount: 1 });
+    }
+    return Array.from(byAuthor.values())
+      .sort((a, b) => (b.exp + b.total_prompts_created) - (a.exp + a.total_prompts_created))
+      .slice(0, RAIL_SIZE);
+  }, [prompts]);
+
+  const topContexts = useMemo(() =>
+    [...contexts]
+      .sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())
+      .slice(0, RAIL_SIZE),
+    [contexts]);
+
+  // ── FILTERED LISTS (results mode) ─────────────────────────────────────────
+
+  const filteredPrompts = useMemo(() => {
+    let list = [...prompts];
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(p =>
+        p.title?.toLowerCase().includes(q) ||
+        p.description?.toLowerCase().includes(q) ||
+        p.author?.name?.toLowerCase().includes(q));
+    }
+    if (filters.tags.length > 0) {
+      list = list.filter(p =>
+        filters.tags.every(tag => p.tags?.some(pt => pt.toLowerCase() === tag.toLowerCase())));
+    }
+    list.sort((a, b) =>
+      filters.sort === 'NEW'
+        ? new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        : b.copies_count - a.copies_count);
+    return list;
+  }, [prompts, searchQuery, filters]);
+
+  const filteredContexts = useMemo(() => {
+    let list = [...contexts];
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(c =>
+        c.title?.toLowerCase().includes(q) ||
+        c.description?.toLowerCase().includes(q) ||
+        c.category?.toLowerCase().includes(q));
+    }
+    list.sort((a, b) =>
+      filters.sort === 'NEW'
+        ? new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()
+        : a.title.localeCompare(b.title));
+    return list;
+  }, [contexts, searchQuery, filters]);
+
+  const filteredUsers = useMemo(() => {
+    let list = topUsers;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(u => u.name?.toLowerCase().includes(q));
+    }
+    return list;
+  }, [topUsers, searchQuery]);
+
+  const isContributorsMode = viewMode === 'results' && filters.tab === 'CONTRIBUTORS';
+  const isContentMode = viewMode === 'results' && filters.tab === 'CONTENT';
+
+  const activeResultsList = isContributorsMode
+    ? filteredUsers
+    : isContentMode
+      ? filteredContexts
+      : filteredPrompts;
+
+  const resultsCount = activeResultsList.length;
+
+  // ── ACTIONS ──────────────────────────────────────────────────────────────
+
+  const handleCopyPrompt = async (item: ExplorePrompt) => {
+    await Clipboard.setStringAsync(item.content || item.description || '');
     try {
-      // Appel API pour incrémenter le compteur sur le serveur
       await ApiService.copyCommunityPrompt(item.id.toString());
-      
-      // Incrémentation locale et visuelle immédiate du compteur
-      setPrompts(prev => 
-        prev.map(p => p.id === item.id ? { ...p, copies_count: (p.copies_count || 0) + 1 } : p)
-      );
+      setPrompts(prev => prev.map(p => p.id === item.id ? { ...p, copies_count: (p.copies_count || 0) + 1 } : p));
       Alert.alert(t('common.success'), t('discover.copySuccessClipboard'));
-    } catch (error) {
+    } catch {
       Alert.alert(t('common.success'), t('discover.copySuccess'));
     }
   };
 
-  const handleSave = async (item: ExplorePrompt) => {
+  const handleSavePrompt = async (item: ExplorePrompt) => {
     try {
-      // Sauvegarde dans la bibliothèque globale (folder_id = null)
       await ApiService.savePromptToLibrary(item.id.toString(), null);
       Alert.alert(t('discover.savedTitle'), t('discover.savedMessage', { title: item.title }));
-    } catch (error) {
+    } catch {
       Alert.alert(t('common.error'), t('discover.saveError'));
     }
   };
 
-  return (
-    <View className="flex-1" style={{ backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }}>
-      
-      {/* En-tête de navigation */}
-      <View className="flex-row justify-between items-center px-5 mb-2">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2">
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </TouchableOpacity>
-        <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('discover.title')}</Text>
-        <View className="w-6" />
-      </View>
+  const handleCopyContext = async (item: Persona) => {
+    await Clipboard.setStringAsync(item.content || '');
+    Alert.alert(t('common.success'), t('discover.copySuccessClipboard'));
+  };
 
-      <FlatList
-        data={prompts}
-        keyExtractor={(item) => item.id.toString()}
-        showsVerticalScrollIndicator={false}
-        refreshing={refreshing}
-        onRefresh={() => fetchCommunityData(true)}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-        ListEmptyComponent={!loading ? (
-            <View className="p-10 items-center">
-              <Text className="text-sm text-center" style={{ color: theme.subtext }}>{t('discover.empty')}</Text>
-            </View>
-          ) : null}
-        ListHeaderComponent={
-          <View style={styles.headerBlock}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
-            <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>
-              {t('discover.subtitle')}
-            </Text>
+  const handleSaveContext = async (item: Persona) => {
+    try {
+      await (ApiService as any).saveContextToLibrary?.(item.id);
+      Alert.alert(t('discover.savedTitle'), t('discover.savedMessage', { title: item.title }));
+    } catch {
+      Alert.alert(t('common.error'), t('discover.saveError'));
+    }
+  };
 
-            {/* Barre de recherche */}
-            <View className="flex-row items-center rounded-lg px-3 h-11 mb-4" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
-              <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
-              <TextInput placeholder={t('discover.search')} placeholderTextColor={theme.subtext} className="flex-1 text-sm" style={{ color: theme.text }} value={searchQuery} onChangeText={setSearchQuery} onSubmitEditing={() => fetchCommunityData()} returnKeyType="search" />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => { setSearchQuery(''); setSelectedCategory('All'); }}>
-                  <Ionicons name="close-circle" size={16} color={theme.subtext} />
-                </TouchableOpacity>
-              )}
-            </View>
+  const openSeeAll = (section: 'USERS' | 'PROMPTS' | 'CONTENT') => {
+    const tabMap: Record<typeof section, FilterTab> = {
+      USERS: 'CONTRIBUTORS',
+      PROMPTS: 'PROMPTS',
+      CONTENT: 'CONTENT',
+    };
+    setFilters(prev => ({ ...prev, tab: tabMap[section] }));
+    setViewMode('results');
+  };
 
-            <Text style={[styles.filterLabel, { color: theme.text }]}>{t('discover.filters')}</Text>
-            
-            {/* Filtres de catégories défilants */}
-            <FlatList
-              horizontal
-              data={categories}
-              keyExtractor={(item) => item.id}
-              showsHorizontalScrollIndicator={false}
-              style={styles.categoryList}
-              renderItem={({ item }) => {
-                const isSelected = selectedCategory === item.id;
-                return (
-                  <TouchableOpacity
-                    onPress={() => setSelectedCategory(item.id)}
-                    style={[
-                      styles.categoryChip,
-                      { 
-                        backgroundColor: isSelected ? theme.primary : theme.card,
-                        borderColor: theme.border 
-                      }
-                    ]}
-                  >
-                    <Text style={[styles.categoryChipText, { color: isSelected ? '#FFF' : theme.text }]}>
-                      {t(item.labelKey)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }}
-            />
+  const handleApplyFilters = (newFilters: DiscoverFilters) => {
+    setFilters(newFilters);
+    setViewMode('results');
+  };
 
-            <View style={styles.metaInfoRow}>
-              <Text style={[styles.countIndicator, { color: theme.subtext }]}>
-                {prompts.length}{total > prompts.length ? ` / ${total}` : ''} {t('common.prompts')}
-              </Text>
-              <Text style={[styles.sortIndicator, { color: theme.subtext }]}>{t('discover.sortedBy')} <Text style={{ fontWeight: '600', color: theme.text }}>{t('discover.newest')}</Text></Text>
-            </View>
+  const handleBackToHome = () => {
+    setViewMode('home');
+    setSearchQuery('');
+  };
 
-            {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />}
+  // Navigate to UserProfile and inject the real is_following state derived
+  // from the followingIds set fetched at mount time.
+  const navigateToUserProfile = (item: ExplorePromptAuthor & { promptCount?: number }) => {
+    navigation.navigate('UserProfile', {
+      user: {
+        ...item,
+        is_following: followingIds.has(item.id),
+        followers_count: item.followers_count ?? 0,
+      },
+    });
+  };
+
+  // ── RENDER: PROMPT CARD ───────────────────────────────────────────────────
+
+  const renderPromptCard = (item: ExplorePrompt, horizontal: boolean) => (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onPress={() => navigation.navigate('PromptDetail', { promptItem: item })}
+      style={horizontal ? { width: HORIZONTAL_CARD_WIDTH, marginRight: 14 } : undefined}
+    >
+      <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View style={[styles.categoryBadge, { backgroundColor: theme.primary + '18' }]}>
+          <Ionicons name="flash-outline" size={11} color={theme.primary} />
+          <Text style={[styles.categoryBadgeText, { color: theme.primary }]}>
+            {t('discover.promptBadge')}
+          </Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={[styles.authorName, { color: theme.text }]} numberOfLines={1}>
+            {item.author?.name || t('common.anonymous')}
+          </Text>
+          <Text style={[styles.dateText, { color: theme.subtext }]}>
+            {item.created_at
+              ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
+              : ''}
+          </Text>
+        </View>
+
+        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
+        <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
+          {item.description || item.content}
+        </Text>
+
+        {item.tags && item.tags.length > 0 && (
+          <View style={styles.tagsContainer}>
+            {item.tags.slice(0, 3).map((tag, idx) => (
+              <Text key={idx} style={[styles.hashtag, { color: theme.primary }]}>#{tag}</Text>
+            ))}
           </View>
-        }
-        renderItem={({ item }) => (
+        )}
+
+        <View style={styles.statsRow}>
+          <View style={styles.statItem}>
+            <Ionicons name="star" size={13} color="#FFB800" />
+            <Text style={[styles.statValue, { color: theme.text }]}>
+              {typeof item.average_rating === 'number' ? item.average_rating.toFixed(1) : '0.0'}
+            </Text>
+          </View>
+          <View style={styles.statItem}>
+            <Ionicons name="copy-outline" size={13} color={theme.subtext} />
+            <Text style={[styles.statValue, { color: theme.subtext }]}>{item.copies_count || 0}</Text>
+          </View>
+        </View>
+
+        <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
+          <TouchableOpacity onPress={() => handleCopyPrompt(item)} style={styles.actionButton}>
+            <Ionicons name="copy-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+          <TouchableOpacity onPress={() => handleSavePrompt(item)} style={styles.actionButton}>
+            <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
           <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={() => navigation.navigate('PromptDetail', { promptItem: item })}
+            onPress={async () => {
+              try {
+                await Share.share({ title: item.title, message: `${item.title}\n\n${item.content || item.description}` });
+              } catch {}
+            }}
+            style={styles.actionButton}
           >
-            <View style={[styles.promptCard, { backgroundColor: theme.card, borderColor: theme.border }]}> 
-              {/* Ligne Meta : Auteur et Date */}
-              <View style={styles.metaRow}>
-                <View style={styles.authorBadge}>
-                  <Text style={[styles.authorName, { color: theme.text }]}>
-                    {item.author?.name || t('common.anonymous')}
-                  </Text>
-                </View>
-                <Text style={[styles.dateText, { color: theme.subtext }]}>
-                  {item.created_at ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US') : ''}
-                </Text>
-              </View>
+            <Ionicons name="share-social-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
 
-              {/* Titre */}
-              <Text style={[styles.cardTitle, { color: theme.text }]}>{item.title}</Text>
+  // ── RENDER: CONTEXT CARD ─────────────────────────────────────────────────
 
-              {/* Description */}
-              <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={4}>
-                {item.description || item.content}
+  const renderContextCard = (item: Persona, horizontal: boolean) => (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onPress={() => navigation.navigate('ContextDetail', { context: item })}
+      style={horizontal ? { width: HORIZONTAL_CARD_WIDTH, marginRight: 14 } : undefined}
+    >
+      <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        <View style={[styles.categoryBadge, { backgroundColor: '#7C3AED18' }]}>
+          <Ionicons name="person-outline" size={11} color="#7C3AED" />
+          <Text style={[styles.categoryBadgeText, { color: '#7C3AED' }]}>
+            {item.category || t('discover.contextBadge')}
+          </Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Text style={[styles.authorName, { color: theme.subtext }]} numberOfLines={1}>
+            {t('discover.contextBadge')}
+          </Text>
+          <Text style={[styles.dateText, { color: theme.subtext }]}>
+            {item.created_at
+              ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
+              : ''}
+          </Text>
+        </View>
+
+        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
+        <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
+          {item.description || item.content}
+        </Text>
+
+        <View style={styles.tagsContainer}>
+          {item.category ? (
+            <Text style={[styles.hashtag, { color: '#7C3AED' }]}>#{item.category}</Text>
+          ) : (
+            <Text style={[styles.hashtag, { color: theme.subtext, opacity: 0 }]}>{'#'}</Text>
+          )}
+        </View>
+
+        <View style={styles.statsRow}>
+          <View style={styles.statItem}>
+            <Ionicons name="document-text-outline" size={13} color={theme.subtext} />
+            <Text style={[styles.statValue, { color: theme.subtext }]}>
+              {item.content?.length ?? 0} {t('discover.chars')}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
+          <TouchableOpacity onPress={() => handleCopyContext(item)} style={styles.actionButton}>
+            <Ionicons name="copy-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+          <TouchableOpacity onPress={() => handleSaveContext(item)} style={styles.actionButton}>
+            <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
+          </TouchableOpacity>
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+          <TouchableOpacity
+            onPress={async () => {
+              try {
+                await Share.share({ title: item.title, message: `${item.title}\n\n${item.content}` });
+              } catch {}
+            }}
+            style={styles.actionButton}
+          >
+            <Ionicons name="share-social-outline" size={15} color={theme.text} />
+            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+
+  // ── RENDER: USER CARD ─────────────────────────────────────────────────────
+
+  const renderUserCard = (item: ExplorePromptAuthor & { promptCount?: number }, horizontal: boolean) => (
+    <TouchableOpacity
+      key={item.id}
+      activeOpacity={0.85}
+      onPress={() => navigateToUserProfile(item)}
+      style={horizontal ? { width: 220, marginRight: 12 } : { marginBottom: 12 }}
+    >
+      <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+        {item.avatar_url ? (
+          <Image source={{ uri: item.avatar_url }} style={styles.userAvatar} />
+        ) : (
+          <View style={[styles.userAvatarFallback, { backgroundColor: theme.primary }]}>
+            <Text style={styles.userAvatarLetter}>{(item.name || 'A').charAt(0).toUpperCase()}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, marginLeft: 12 }}>
+          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
+            {item.name}
+          </Text>
+          <Text style={{ color: theme.subtext, fontSize: 11, marginTop: 2 }}>
+            {t('promptDetail.level', { level: item.level || 1 })}
+          </Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+          <View style={[styles.xpBadge, { backgroundColor: '#FFB80015' }]}>
+            <Text style={{ color: '#FFB800', fontSize: 11, fontWeight: '700' }}>+{item.exp || 0} XP</Text>
+          </View>
+          {/* Show following pill on the card so the user has a visual hint */}
+          {followingIds.has(item.id) && (
+            <View style={[styles.xpBadge, { backgroundColor: theme.primary + '15' }]}>
+              <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>
+                {t('userProfile.following')}
               </Text>
-
-              {/* Tags */}
-              {item.tags && Array.isArray(item.tags) && item.tags.length > 0 && (
-                <View style={styles.tagsContainer}>
-                  {item.tags.map((tag, idx) => (
-                    <Text key={idx} style={[styles.hashtag, { color: theme.primary }]}>#{tag}</Text>
-                  ))}
-                </View>
-              )}
-
-              {/* Compteurs de note et copies */}
-              <View style={styles.statsRow}>
-                <View style={styles.statItem}>
-                  <Ionicons name="star" size={14} color="#FFB800" />
-                  <Text style={[styles.statValue, { color: theme.text }]}>
-                    {typeof item.average_rating === 'number' ? item.average_rating.toFixed(1) : '0.0'}
-                  </Text>
-                </View>
-                <View style={styles.statItem}>
-                  <Text style={[styles.statValue, { color: theme.text }]}>
-                    {item.copies_count || 0} <Text style={{ color: theme.subtext, fontWeight: '400' }}>{t('discover.copySingular')}</Text>
-                  </Text>
-                </View>
-              </View>
-
-              {/* Actions de bas de carte */}
-              <View style={[styles.actionRow, { borderTopColor: theme.border }]}> 
-                <TouchableOpacity onPress={() => handleCopy(item)} style={styles.actionButton}>
-                  <Ionicons name="copy-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
-                </TouchableOpacity>
-                <View style={[styles.divider, { backgroundColor: theme.border }]} />
-                <TouchableOpacity onPress={() => handleSave(item)} style={styles.actionButton}>
-                  <Ionicons name="bookmark-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
-                </TouchableOpacity>
-                <View style={[styles.divider, { backgroundColor: theme.border }]} />
-                <TouchableOpacity onPress={async () => {
-                  try {
-                    await Share.share({
-                      title: item.title,
-                      message: `${item.title}\n\n${item.content || item.description}\n\nVia Copy&Prompt Mobile`,
-                    });
-                  } catch (e) {}
-                }} style={styles.actionButton}>
-                  <Ionicons name="share-social-outline" size={16} color={theme.text} />
-                  <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
-                </TouchableOpacity>
-              </View>
             </View>
+          )}
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+
+  // ── RENDER: SEARCH BAR (shared) ───────────────────────────────────────────
+
+  const renderSearchBar = (withFilterButton = true, showClearButton = false) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+      <View style={[styles.searchBar, { backgroundColor: theme.card, borderColor: theme.border, flex: 1, marginRight: withFilterButton ? 8 : 0 }]}>
+        <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
+        <TextInput
+          placeholder={t('discover.search')}
+          placeholderTextColor={theme.subtext}
+          style={{ flex: 1, fontSize: 14, color: theme.text }}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onSubmitEditing={() => setViewMode('results')}
+          returnKeyType="search"
+        />
+        {showClearButton && searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={16} color={theme.subtext} />
           </TouchableOpacity>
         )}
+      </View>
+      {withFilterButton && (
+        <TouchableOpacity
+          onPress={() => setFilterSheetVisible(true)}
+          style={[styles.filterButton, { backgroundColor: theme.card, borderColor: theme.border }]}
+        >
+          <Ionicons name="options-outline" size={20} color={theme.text} />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  // ── RENDER: HOME ──────────────────────────────────────────────────────────
+
+  const renderHome = () => (
+    <FlatList
+      data={[]}
+      keyExtractor={() => 'home'}
+      renderItem={null}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+      ListHeaderComponent={
+        <View style={styles.headerBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
+          <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>{t('discover.subtitle')}</Text>
+
+          {renderSearchBar(true, false)}
+
+          {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 30 }} />}
+
+          {!loading && topUsers.length > 0 && (
+            <View style={{ marginBottom: 28 }}>
+              <View style={styles.railHeader}>
+                <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topUsers')}</Text>
+                <TouchableOpacity onPress={() => openSeeAll('USERS')}>
+                  <Text style={[styles.seeAll, { color: theme.primary }]}>{t('discover.seeAll')}</Text>
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                horizontal
+                data={topUsers}
+                keyExtractor={u => u.id.toString()}
+                showsHorizontalScrollIndicator={false}
+                renderItem={({ item }) => renderUserCard(item, true)}
+              />
+            </View>
+          )}
+
+          {!loading && topPrompts.length > 0 && (
+            <View style={{ marginBottom: 28 }}>
+              <View style={styles.railHeader}>
+                <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topPrompts')}</Text>
+                <TouchableOpacity onPress={() => openSeeAll('PROMPTS')}>
+                  <Text style={[styles.seeAll, { color: theme.primary }]}>{t('discover.seeAll')}</Text>
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                horizontal
+                data={topPrompts}
+                keyExtractor={p => p.id.toString()}
+                showsHorizontalScrollIndicator={false}
+                renderItem={({ item }) => renderPromptCard(item, true)}
+              />
+            </View>
+          )}
+
+          {!loading && topContexts.length > 0 && (
+            <View style={{ marginBottom: 12 }}>
+              <View style={styles.railHeader}>
+                <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topContexts')}</Text>
+                <TouchableOpacity onPress={() => openSeeAll('CONTENT')}>
+                  <Text style={[styles.seeAll, { color: theme.primary }]}>{t('discover.seeAll')}</Text>
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                horizontal
+                data={topContexts}
+                keyExtractor={c => c.id}
+                showsHorizontalScrollIndicator={false}
+                renderItem={({ item }) => renderContextCard(item, true)}
+              />
+            </View>
+          )}
+
+          {!loading && prompts.length === 0 && contexts.length === 0 && (
+            <View style={{ padding: 40, alignItems: 'center' }}>
+              <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
+            </View>
+          )}
+        </View>
+      }
+    />
+  );
+
+  // ── RENDER: RESULTS ───────────────────────────────────────────────────────
+
+  const renderResults = () => (
+    <FlatList
+      data={activeResultsList as any[]}
+      keyExtractor={(item: any) => item.id?.toString()}
+      showsVerticalScrollIndicator={false}
+      refreshing={refreshing}
+      onRefresh={() => fetchCommunityData(true)}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 20, paddingHorizontal: 20 }}
+      ListHeaderComponent={
+        <View style={{ marginBottom: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+            <TouchableOpacity onPress={handleBackToHome} style={{ padding: 4 }}>
+              <Ionicons name="arrow-back" size={24} color={theme.text} />
+            </TouchableOpacity>
+            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>
+              {t('discover.resultsCount', { count: resultsCount })}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setFilterSheetVisible(true)}
+              style={[styles.filterButton, { width: 36, height: 36, backgroundColor: theme.card, borderColor: theme.border }]}
+            >
+              <Ionicons name="options-outline" size={18} color={theme.text} />
+            </TouchableOpacity>
+          </View>
+
+          {renderSearchBar(false, true)}
+
+          {filters.tags.length > 0 && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              {filters.tags.map(tag => (
+                <View key={tag} style={[styles.activeTag, { backgroundColor: theme.primary + '15' }]}>
+                  <Text style={{ color: theme.primary, fontSize: 11, fontWeight: '600' }}>#{tag}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />}
+        </View>
+      }
+      ListEmptyComponent={
+        !loading ? (
+          <View style={{ padding: 40, alignItems: 'center' }}>
+            <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
+          </View>
+        ) : null
+      }
+      renderItem={({ item }) => {
+        if (isContributorsMode) return renderUserCard(item, false);
+        if (isContentMode) return <View style={{ marginBottom: 14 }}>{renderContextCard(item, false)}</View>;
+        return <View style={{ marginBottom: 14 }}>{renderPromptCard(item, false)}</View>;
+      }}
+    />
+  );
+
+  // ── ROOT ──────────────────────────────────────────────────────────────────
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }}>
+      {viewMode === 'home' && (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 }}>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8 }}>
+            <Ionicons name="arrow-back" size={24} color={theme.text} />
+          </TouchableOpacity>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>{t('discover.title')}</Text>
+          <View style={{ width: 24 }} />
+        </View>
+      )}
+
+      {viewMode === 'home' ? renderHome() : renderResults()}
+
+      <FilterBottomSheet
+        visible={filterSheetVisible}
+        onClose={() => setFilterSheetVisible(false)}
+        onApply={handleApplyFilters}
+        initialFilters={filters}
+        theme={theme}
       />
     </View>
   );
@@ -286,27 +644,55 @@ const styles = StyleSheet.create({
   headerBlock: { paddingHorizontal: 20, marginTop: 10 },
   sectionTitle: { fontSize: 24, fontWeight: '800', marginBottom: 8 },
   sectionSubtitle: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
-  filterLabel: { fontSize: 16, fontWeight: '700', marginBottom: 10 },
-  categoryList: { marginBottom: 16, marginHorizontal: -20, paddingHorizontal: 20 },
-  categoryChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1, marginRight: 8, height: 38, justifyContent: 'center' },
-  categoryChipText: { fontSize: 13, fontWeight: '600' },
-  metaInfoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 14 },
-  countIndicator: { fontSize: 14, fontWeight: '500' },
-  sortIndicator: { fontSize: 13 },
-  promptCard: { marginHorizontal: 20, borderRadius: 16, borderWidth: 1, padding: 16, marginBottom: 14, ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.02, shadowRadius: 6 }, android: { elevation: 2 } }) },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  authorBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  authorName: { fontSize: 13, fontWeight: '700' },
-  dateText: { fontSize: 12 },
-  cardTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8, lineHeight: 22 },
-  cardDescription: { fontSize: 13, lineHeight: 19, marginBottom: 12 },
-  tagsContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 14 },
+  railHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  railTitle: { fontSize: 16, fontWeight: '700' },
+  seeAll: { fontSize: 13, fontWeight: '600' },
+  searchBar: {
+    flexDirection: 'row', alignItems: 'center',
+    borderRadius: 12, paddingHorizontal: 12, height: 44,
+    borderWidth: 1,
+  },
+  filterButton: {
+    width: 44, height: 44, borderRadius: 12,
+    justifyContent: 'center', alignItems: 'center', borderWidth: 1,
+  },
+  contentCard: {
+    borderRadius: 16, borderWidth: 1, padding: 16,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.03, shadowRadius: 8 },
+      android: { elevation: 2 },
+    }),
+  },
+  categoryBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    alignSelf: 'flex-start', borderRadius: 20,
+    paddingHorizontal: 8, paddingVertical: 3, marginBottom: 10,
+  },
+  categoryBadgeText: { fontSize: 11, fontWeight: '700' },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  authorName: { fontSize: 13, fontWeight: '700', flex: 1, marginRight: 8 },
+  dateText: { fontSize: 11 },
+  cardTitle: { fontSize: 15, fontWeight: '700', marginBottom: 6, lineHeight: 21 },
+  cardDescription: { fontSize: 13, lineHeight: 19, marginBottom: 10 },
+  tagsContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10, minHeight: 20 },
   hashtag: { fontSize: 12, fontWeight: '600' },
-  statsRow: { flexDirection: 'row', gap: 16, alignItems: 'center', marginBottom: 14 },
+  statsRow: { flexDirection: 'row', gap: 14, alignItems: 'center', marginBottom: 12 },
   statItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statValue: { fontSize: 13, fontWeight: '600' },
-  actionRow: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 12, marginTop: 4 },
-  actionButton: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 4 },
-  actionButtonText: { fontSize: 14, fontWeight: '600' },
-  divider: { width: 1, height: 20, alignSelf: 'center' },
+  statValue: { fontSize: 12, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 12, marginTop: 2 },
+  actionButton: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, paddingVertical: 4 },
+  actionButtonText: { fontSize: 13, fontWeight: '600' },
+  divider: { width: 1, height: 18, alignSelf: 'center' },
+  userCard: {
+    flexDirection: 'row', alignItems: 'center',
+    borderRadius: 14, borderWidth: 1, padding: 12,
+  },
+  userAvatar: { width: 42, height: 42, borderRadius: 21 },
+  userAvatarFallback: {
+    width: 42, height: 42, borderRadius: 21,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  userAvatarLetter: { fontSize: 16, fontWeight: '800', color: '#FFF' },
+  xpBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20 },
+  activeTag: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20 },
 });

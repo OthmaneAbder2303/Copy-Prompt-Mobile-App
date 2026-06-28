@@ -38,24 +38,33 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [error, setError] = useState<string | null>(null);
   const [installationConfig, setInstallationConfig] = useState<InstallationConfig | null>(null);
 
-  // ========== INITIALISATION (ALIGNÉE AVEC APISERVICE) ==========
+  // ========== INITIALISATION ==========
   useEffect(() => {
     const initializeAuth = async () => {
       try {
+        // getStoredAccessToken sets ApiService.token internally, so the subsequent
+        // getUserProfile call will have the token available in the interceptor.
         const storedAccessToken = await ApiService.getStoredAccessToken();
-        
-        if (storedAccessToken) {
-          const currentUser = await ApiService.getUserProfile();
-          const storedRefreshToken = await SecureStore.getItemAsync('refreshToken') || '';
-          
-          setUser(currentUser);
-          setToken({
-            accessToken: storedAccessToken,
-            refreshToken: storedRefreshToken,
-            expiresIn: 31536000,
-          });
+
+        if (!storedAccessToken) {
+          // No token stored — user is logged out, nothing to restore.
+          return;
         }
+
+        // Token is now cached in ApiService — safe to call the authenticated endpoint.
+        const currentUser = await ApiService.getUserProfile();
+        const storedRefreshToken = await SecureStore.getItemAsync('refreshToken') || '';
+
+        setUser(currentUser);
+        setToken({
+          accessToken: storedAccessToken,
+          refreshToken: storedRefreshToken,
+          expiresIn: 31536000,
+        });
       } catch (err: any) {
+        // A 401 here means the stored token is expired/invalid.
+        // The response interceptor in ApiService already cleared the tokens,
+        // so we just reset local state and let the user log in again.
         console.error('Auth initialization error:', err);
         await ApiService.clearTokens();
         setUser(null);
@@ -72,8 +81,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // ========== CONFIGURATION D'INSTALLATION ==========
   const setupInstallationConfig = async () => {
     try {
-      const platform: 'ios' | 'android' | 'web' = Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
-      
+      const platform: 'ios' | 'android' | 'web' =
+        Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
+
       const config: InstallationConfig = {
         platform,
         deviceId: 'unknown',
@@ -96,8 +106,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setUser(response.user);
       setToken(response.token);
     } catch (err: any) {
-      // Extraction adaptative des messages d'erreur Laravel standard
-      const errorMessage = err.response?.data?.message || err.response?.data?.error || 'Login failed';
+      const errorMessage =
+        err.response?.data?.message || err.response?.data?.error || 'Login failed';
       setError(errorMessage);
       throw err;
     } finally {
@@ -105,23 +115,19 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  // ========== REGISTER (CORRIGÉ 🚀) ==========
+  // ========== REGISTER ==========
   const register = async (email: string, password: string, name: string) => {
     try {
       setError(null);
       setLoading(true);
-      
-      // FIX : Appel à la bonne méthode .register de l'ApiService !
       const response = await ApiService.register(email, password, name);
-      
       setUser(response.user);
       setToken(response.token);
     } catch (err: any) {
-      // Extraction des erreurs de validation Laravel (ex: mot de passe trop court, email déjà pris)
       const validationErrors = err.response?.data?.errors;
       if (validationErrors) {
         const detailedError = Object.values(validationErrors).flat().join(' ');
-        setError(detailedError);
+        setError(detailedError as string);
       } else {
         const errorMessage = err.response?.data?.message || 'Registration failed';
         setError(errorMessage);

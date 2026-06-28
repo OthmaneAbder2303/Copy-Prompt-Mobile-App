@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,27 +8,35 @@ import {
   Modal,
   ActivityIndicator,
   Alert,
-  Dimensions,
-  Platform,
-  UIManager,
-  Animated,
   Share,
-  FlatList,
 } from 'react-native';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  withSpring,
+  withSequence,
+  Easing,
+  runOnJS,
+  interpolate,
+  Extrapolation,
+} from 'react-native-reanimated';
 import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
 import { useTranslation } from 'react-i18next';
 import ApiService from '../services/ApiService';
+import { Persona } from '../types';
 
 interface ContextWizardProps {
   visible: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  // Pour le mode édition — passer un persona existant
+  editingPersona?: Persona | null;
 }
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // ── Step definitions ───────────────────────────────────────────────────────
 const STEPS = [
@@ -161,17 +169,248 @@ function buildPromptText(answers: any): string {
   return text;
 }
 
+function detectCategory(industry: string): string {
+  if (['Technology', 'Finance'].includes(industry)) return 'technical';
+  if (['Creative Arts'].includes(industry)) return 'creative';
+  if (['Education'].includes(industry)) return 'personal';
+  return 'professional';
+}
+
+// Léger retour haptique — on isole l'appel pour pouvoir le no-op si jamais
+// expo-haptics n'est pas dispo sur certaines plateformes (web, par ex.)
+function tap(style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) {
+  Haptics.impactAsync(style).catch(() => {});
+}
+function notify(type: Haptics.NotificationFeedbackType = Haptics.NotificationFeedbackType.Success) {
+  Haptics.notificationAsync(type).catch(() => {});
+}
+
+// ── Chip animé (scale au press) ─────────────────────────────────────────────
+function AnimatedChip({
+  label,
+  selected,
+  primary,
+  border,
+  card,
+  text,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  primary: string;
+  border: string;
+  card: string;
+  text: string;
+  onPress: () => void;
+}) {
+  const scale = useSharedValue(1);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const handlePressIn = () => {
+    scale.value = withTiming(0.93, { duration: 90 });
+  };
+  const handlePressOut = () => {
+    scale.value = withSpring(1, { damping: 12, stiffness: 220 });
+  };
+  const handlePress = () => {
+    tap();
+    onPress();
+  };
+
+  return (
+    <Animated.View style={animStyle}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        onPress={handlePress}
+        className="flex-row items-center gap-1.5 rounded-full border px-3.5 py-2.5"
+        style={{
+          borderColor: selected ? primary : border,
+          backgroundColor: selected ? `${primary}18` : card,
+        }}
+      >
+        {selected && <Ionicons name="checkmark" size={12} color={primary} />}
+        <Text
+          className={selected ? 'text-[13px] font-semibold' : 'text-[13px] font-normal'}
+          style={{ color: selected ? primary : text }}
+        >
+          {label}
+        </Text>
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+// ── Bouton primaire animé (scale + haptique) ───────────────────────────────
+function PrimaryButton({
+  onPress,
+  disabled,
+  loading,
+  bg,
+  children,
+  className = '',
+  hapticStyle = Haptics.ImpactFeedbackStyle.Medium,
+}: {
+  onPress: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  bg: string;
+  children: React.ReactNode;
+  className?: string;
+  hapticStyle?: Haptics.ImpactFeedbackStyle;
+}) {
+  const scale = useSharedValue(1);
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+
+  return (
+    <Animated.View style={[animStyle, { flex: 1 }]} className={className}>
+      <TouchableOpacity
+        activeOpacity={0.9}
+        disabled={disabled}
+        onPressIn={() => {
+          if (!disabled) scale.value = withTiming(0.96, { duration: 90 });
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, { damping: 14, stiffness: 220 });
+        }}
+        onPress={() => {
+          if (disabled) return;
+          tap(hapticStyle);
+          onPress();
+        }}
+        className="flex-row items-center justify-center gap-1.5 rounded-xl py-3.5"
+        style={{ backgroundColor: bg, opacity: disabled ? 0.6 : 1 }}
+      >
+        {loading ? <ActivityIndicator size="small" color="#FFF" /> : children}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+// ── Bouton secondaire animé (outline) ──────────────────────────────────────
+function SecondaryButton({
+  onPress,
+  border,
+  bg,
+  children,
+  className = '',
+  style,
+}: {
+  onPress: () => void;
+  border: string;
+  bg?: string;
+  children: React.ReactNode;
+  className?: string;
+  style?: object;
+}) {
+  const scale = useSharedValue(1);
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+
+  return (
+    <Animated.View style={[animStyle, { flex: 1 }, style]} className={className}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPressIn={() => {
+          scale.value = withTiming(0.96, { duration: 90 });
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, { damping: 14, stiffness: 220 });
+        }}
+        onPress={() => {
+          tap(Haptics.ImpactFeedbackStyle.Light);
+          onPress();
+        }}
+        className="flex-row items-center justify-center gap-1.5 rounded-xl border py-3.5"
+        style={{ borderColor: border, backgroundColor: bg }}
+      >
+        {children}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+// ── Barre de progression animée ─────────────────────────────────────────────
+function ProgressBar({
+  progress,
+  trackColor,
+  fillColor,
+}: {
+  progress: number; // 0..1
+  trackColor: string;
+  fillColor: string;
+}) {
+  const animatedProgress = useSharedValue(progress);
+
+  useEffect(() => {
+    animatedProgress.value = withTiming(progress, {
+      duration: 380,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [progress]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: `${interpolate(animatedProgress.value, [0, 1], [0, 100], Extrapolation.CLAMP)}%`,
+  }));
+
+  return (
+    <View
+      className="h-1.5 w-full overflow-hidden rounded-full"
+      style={{ backgroundColor: trackColor }}
+    >
+      <Animated.View
+        className="h-full rounded-full"
+        style={[fillStyle, { backgroundColor: fillColor }]}
+      />
+    </View>
+  );
+}
+
+// ── Conteneur de step avec transition slide + fade ─────────────────────────
+function StepTransition({
+  children,
+  stepKey,
+  direction,
+}: {
+  children: React.ReactNode;
+  stepKey: string;
+  direction: 'forward' | 'backward';
+}) {
+  const opacity = useSharedValue(0);
+  const translateX = useSharedValue(direction === 'forward' ? 24 : -24);
+
+  useEffect(() => {
+    opacity.value = 0;
+    translateX.value = direction === 'forward' ? 24 : -24;
+    opacity.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
+    translateX.value = withTiming(0, { duration: 280, easing: Easing.out(Easing.cubic) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepKey]);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateX: translateX.value }],
+  }));
+
+  return <Animated.View style={style}>{children}</Animated.View>;
+}
+
 // ── Main component ─────────────────────────────────────────────────────────
-export default function ContextWizard({ visible, onClose, onSuccess }: ContextWizardProps) {
+export default function ContextWizard({ visible, onClose, onSuccess, editingPersona }: ContextWizardProps) {
   const { theme } = useTheme();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 
-  const flatRef = useRef<FlatList>(null);
-  const [stepIndex, setStepIndex] = useState(0); // 0-based wizard steps
+  const [stepIndex, setStepIndex] = useState(0);
+  const [direction, setDirection] = useState<'forward' | 'backward'>('forward');
   const [showSummary, setShowSummary] = useState(false);
   const [loading, setLoading] = useState(false);
   const [validationError, setValidationError] = useState(false);
+
+  const isEditMode = !!editingPersona;
 
   const initialAnswers = {
     step1_name: '', step2_role: '', step3_industry: '', step4_experience: '',
@@ -187,16 +426,62 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
   const [summaryTitle, setSummaryTitle] = useState('');
   const [summaryDesc, setSummaryDesc] = useState('');
   const [summaryContent, setSummaryContent] = useState('');
+  const [summaryCategory, setSummaryCategory] = useState<string>('professional');
   const variables = extractVariables(summaryContent);
 
-  // Reset on open
+  // Animation d'entrée du modal (contenu) — un léger fade + slide-up au montage
+  const modalContentOpacity = useSharedValue(0);
+  const modalContentTranslateY = useSharedValue(16);
+  const modalContentStyle = useAnimatedStyle(() => ({
+    opacity: modalContentOpacity.value,
+    transform: [{ translateY: modalContentTranslateY.value }],
+  }));
+
+  // Shake d'erreur de validation
+  const errorShake = useSharedValue(0);
+  const errorShakeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: errorShake.value }],
+  }));
+  const triggerShake = useCallback(() => {
+    errorShake.value = withSequence(
+      withTiming(-6, { duration: 45 }),
+      withTiming(6, { duration: 45 }),
+      withTiming(-4, { duration: 45 }),
+      withTiming(4, { duration: 45 }),
+      withTiming(0, { duration: 45 }),
+    );
+  }, [errorShake]);
+
+  // Reset / pre-fill on open
   useEffect(() => {
     if (visible) {
-      setAnswers(initialAnswers);
-      setStepIndex(0);
-      setShowSummary(false);
+      if (isEditMode && editingPersona) {
+        // Mode édition : aller directement au summary pré-rempli
+        setSummaryTitle(editingPersona.title);
+        setSummaryDesc(editingPersona.description || '');
+        setSummaryContent(editingPersona.content);
+        setSummaryCategory(editingPersona.category || 'professional');
+        setShowSummary(true);
+        setStepIndex(0);
+      } else {
+        // Mode création : reset
+        setAnswers(initialAnswers);
+        setSummaryTitle('');
+        setSummaryDesc('');
+        setSummaryContent('');
+        setSummaryCategory('professional');
+        setStepIndex(0);
+        setShowSummary(false);
+      }
       setValidationError(false);
+
+      // Animation d'entrée
+      modalContentOpacity.value = 0;
+      modalContentTranslateY.value = 16;
+      modalContentOpacity.value = withTiming(1, { duration: 320, easing: Easing.out(Easing.cubic) });
+      modalContentTranslateY.value = withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   // ── Validation ─────────────────────────────────────────────────────────
@@ -210,26 +495,32 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
   };
 
   // ── Navigation ──────────────────────────────────────────────────────────
-  const goTo = (idx: number) => {
+  const goTo = (idx: number, dir: 'forward' | 'backward' = 'forward') => {
+    setDirection(dir);
     setStepIndex(idx);
-    flatRef.current?.scrollToIndex({ index: idx, animated: true });
   };
 
   const handleNext = () => {
     if (!isAnswered(stepIndex)) {
       setValidationError(true);
+      notify(Haptics.NotificationFeedbackType.Error);
+      triggerShake();
       return;
     }
     setValidationError(false);
     if (stepIndex < TOTAL_STEPS - 1) {
-      goTo(stepIndex + 1);
+      tap(Haptics.ImpactFeedbackStyle.Light);
+      goTo(stepIndex + 1, 'forward');
     } else {
-      // Build summary
+      // Build summary from answers
+      notify(Haptics.NotificationFeedbackType.Success);
       const content = buildPromptText(answers);
       const role = answers.customRole?.trim() || answers.step2_role;
+      const industry = answers.customIndustry?.trim() || answers.step3_industry;
       setSummaryTitle(role || 'My Context');
-      setSummaryDesc(`Professional context for ${answers.step1_name || 'User'}`);
+      setSummaryDesc(role && industry ? `${role} in ${industry}` : `Professional context for ${answers.step1_name || 'User'}`);
       setSummaryContent(content);
+      setSummaryCategory(detectCategory(industry));
       setShowSummary(true);
     }
   };
@@ -237,10 +528,15 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
   const handleBack = () => {
     setValidationError(false);
     if (showSummary) {
+      // En mode édition, fermer directement depuis le summary
+      if (isEditMode) {
+        onClose();
+        return;
+      }
       setShowSummary(false);
       return;
     }
-    if (stepIndex > 0) goTo(stepIndex - 1);
+    if (stepIndex > 0) goTo(stepIndex - 1, 'backward');
     else onClose();
   };
 
@@ -263,15 +559,31 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
     setAnswers((prev: any) => ({ ...prev, [customKey]: val, ...(clearKey ? { [clearKey]: '' } : {}) }));
   };
 
-  // ── Summary actions ────────────────────────────────────────────────────
+  // ── Save (create ou update) ────────────────────────────────────────────
   const handleSave = async () => {
+    if (!summaryTitle.trim()) {
+      notify(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(t('common.error'), t('personas.fields.title') + ' is required.');
+      return;
+    }
     setLoading(true);
     try {
-      await ApiService.createPersona(summaryTitle, summaryContent, summaryDesc, 'professional');
+      if (isEditMode && editingPersona) {
+        await ApiService.updatePersona(editingPersona.id, {
+          title: summaryTitle.trim(),
+          content: summaryContent,
+          description: summaryDesc.trim(),
+          category: summaryCategory,
+        });
+      } else {
+        await ApiService.createPersona(summaryTitle.trim(), summaryContent, summaryDesc.trim(), summaryCategory);
+      }
+      notify(Haptics.NotificationFeedbackType.Success);
       onSuccess();
       onClose();
     } catch {
-      Alert.alert(t('common.error'));
+      notify(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(t('common.error'), isEditMode ? t('personas.alerts.updateFailed') : t('personas.alerts.saveFailed'));
     } finally {
       setLoading(false);
     }
@@ -279,7 +591,8 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
 
   const handleCopy = async () => {
     await Clipboard.setStringAsync(summaryContent);
-    Alert.alert('Copied!', 'Context copied to clipboard.');
+    tap(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert(t('common.success'), 'Context copied to clipboard.');
   };
 
   const handleShare = async () => {
@@ -290,119 +603,94 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
     }
   };
 
-  // ── Render a single step ───────────────────────────────────────────────
-  const renderStep = ({ item: step, index }: { item: typeof STEPS[0]; index: number }) => {
+  // ── Render le step courant (plus de FlatList — un seul step animé à la fois) ──
+  const renderCurrentStep = () => {
+    const step = STEPS[stepIndex];
     const val = answers[step.key];
     const customKey = (step as any).customKey as string | undefined;
     const customVal = customKey ? answers[customKey] : '';
-    const isCurrent = index === stepIndex;
 
     return (
-      <View style={{ width: SCREEN_WIDTH, paddingHorizontal: 24 }}>
-        {/* Question */}
-        <Text style={{ fontSize: 19, fontWeight: '700', color: theme.text, marginBottom: 6 }}>
-          {step.question}
-        </Text>
-        {validationError && isCurrent && (
-          <Text style={{ fontSize: 12, color: '#E24B4A', marginBottom: 10 }}>
-            Please answer before continuing.
-          </Text>
-        )}
+      <StepTransition stepKey={step.key} direction={direction}>
+        <View className="px-6">
+          <Animated.View style={errorShakeStyle}>
+            <Text className="mb-1.5 text-[19px] font-bold" style={{ color: theme.text }}>
+              {step.question}
+            </Text>
+            {validationError && (
+              <Text className="mb-2.5 text-xs" style={{ color: '#E24B4A' }}>
+                {t('personas.validation')}
+              </Text>
+            )}
+          </Animated.View>
 
-        {step.type === 'text' && (
-          <TextInput
-            placeholder={step.placeholder}
-            placeholderTextColor={theme.subtext}
-            value={val}
-            onChangeText={(v) => setSingle(step.key, v)}
-            style={{
-              marginTop: 12,
-              height: 48,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.border,
-              backgroundColor: theme.card,
-              color: theme.text,
-              fontSize: 15,
-            }}
-          />
-        )}
-
-        {step.type === 'chips' && (
-          <>
-            {/* Option chips */}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-              {step.options.map((opt) => {
-                const selected = step.multi
-                  ? Array.isArray(val) && val.includes(opt)
-                  : val === opt;
-                return (
-                  <TouchableOpacity
-                    key={opt}
-                    onPress={() => step.multi ? toggleMulti(step.key, opt) : setSingle(step.key, opt, customKey)}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 9,
-                      borderRadius: 20,
-                      borderWidth: 1,
-                      borderColor: selected ? theme.primary : theme.border,
-                      backgroundColor: selected ? `${theme.primary}18` : theme.card,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
-                  >
-                    {selected && <Ionicons name="checkmark" size={12} color={theme.primary} />}
-                    <Text style={{ fontSize: 13, fontWeight: selected ? '600' : '400', color: selected ? theme.primary : theme.text }}>
-                      {opt}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Custom input */}
+          {step.type === 'text' && (
             <TextInput
+              autoFocus
               placeholder={step.placeholder}
               placeholderTextColor={theme.subtext}
-              value={customVal}
-              onChangeText={(v) => setCustom(customKey!, v, step.multi ? undefined : step.key)}
-              style={{
-                marginTop: 14,
-                height: 44,
-                paddingHorizontal: 14,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: customVal?.trim() ? theme.primary : theme.border,
-                backgroundColor: theme.card,
-                color: theme.text,
-                fontSize: 13,
-              }}
+              value={val}
+              onChangeText={(v) => setSingle(step.key, v)}
+              className="mt-3 h-12 rounded-xl border px-3.5 text-[15px]"
+              style={{ borderColor: theme.border, backgroundColor: theme.card, color: theme.text }}
             />
-          </>
-        )}
-      </View>
+          )}
+
+          {step.type === 'chips' && (
+            <>
+              <View className="mt-3 flex-row flex-wrap gap-2">
+                {step.options.map((opt) => {
+                  const selected = step.multi
+                    ? Array.isArray(val) && val.includes(opt)
+                    : val === opt;
+                  return (
+                    <AnimatedChip
+                      key={opt}
+                      label={opt}
+                      selected={selected}
+                      primary={theme.primary}
+                      border={theme.border}
+                      card={theme.card}
+                      text={theme.text}
+                      onPress={() =>
+                        step.multi ? toggleMulti(step.key, opt) : setSingle(step.key, opt, customKey)
+                      }
+                    />
+                  );
+                })}
+              </View>
+
+              <TextInput
+                placeholder={step.placeholder}
+                placeholderTextColor={theme.subtext}
+                value={customVal}
+                onChangeText={(v) => setCustom(customKey!, v, step.multi ? undefined : step.key)}
+                className="mt-3.5 h-11 rounded-xl border px-3.5 text-[13px]"
+                style={{
+                  borderColor: customVal?.trim() ? theme.primary : theme.border,
+                  backgroundColor: theme.card,
+                  color: theme.text,
+                }}
+              />
+            </>
+          )}
+        </View>
+      </StepTransition>
     );
   };
 
   // ── Summary screen ─────────────────────────────────────────────────────
   const renderSummary = () => {
-    // Split content into segments — highlight [VARIABLE] tokens
     const renderHighlightedContent = () => {
       const parts = summaryContent.split(/(\[[^\]]+\])/g);
       return (
-        <Text style={{ fontSize: 13, color: theme.text, lineHeight: 20 }}>
+        <Text className="text-[13px] leading-5" style={{ color: theme.text }}>
           {parts.map((part, i) =>
             /^\[[^\]]+\]$/.test(part) ? (
               <Text
                 key={i}
-                style={{
-                  backgroundColor: `${theme.primary}28`,
-                  color: theme.primary,
-                  fontWeight: '600',
-                  borderRadius: 4,
-                }}
+                className="rounded font-semibold"
+                style={{ backgroundColor: `${theme.primary}28`, color: theme.primary }}
               >
                 {part}
               </Text>
@@ -415,338 +703,271 @@ export default function ContextWizard({ visible, onClose, onSuccess }: ContextWi
     };
 
     return (
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Title */}
-        <View style={{ marginBottom: 16 }}>
-          <Text style={{ fontSize: 11, fontWeight: '600', color: theme.subtext, textTransform: 'uppercase', letterSpacing: 0.7, marginBottom: 6 }}>
-            Title
-          </Text>
-          <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 12, backgroundColor: theme.card }}>
-            <TextInput
-              value={summaryTitle}
-              onChangeText={setSummaryTitle}
-              placeholder="Context title"
-              placeholderTextColor={theme.subtext}
-              style={{ paddingHorizontal: 14, paddingVertical: 12, color: theme.text, fontSize: 15, fontWeight: '600' }}
-            />
-          </View>
-        </View>
+      <Animated.View style={modalContentStyle} className="flex-1">
+        <ScrollView className="flex-1" contentContainerClassName="p-5 pb-10" showsVerticalScrollIndicator={false}>
 
-        {/* Description */}
-        <View style={{ marginBottom: 16 }}>
-          <Text style={{ fontSize: 11, fontWeight: '600', color: theme.subtext, textTransform: 'uppercase', letterSpacing: 0.7, marginBottom: 6 }}>
-            Description
-          </Text>
-          <View style={{ borderWidth: 1, borderColor: theme.border, borderRadius: 12, backgroundColor: theme.card }}>
-            <TextInput
-              value={summaryDesc}
-              onChangeText={setSummaryDesc}
-              placeholder="Short description"
-              placeholderTextColor={theme.subtext}
-              style={{ paddingHorizontal: 14, paddingVertical: 12, color: theme.text, fontSize: 14 }}
-            />
-          </View>
-        </View>
-
-        {/* Content + Variables side-by-side */}
-        <View style={{ marginBottom: 20 }}>
-          <Text style={{ fontSize: 11, fontWeight: '600', color: theme.subtext, textTransform: 'uppercase', letterSpacing: 0.7, marginBottom: 6 }}>
-            Content
-          </Text>
-
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            {/* Editable textarea */}
-            <View
-              style={{
-                flex: 1,
-                borderWidth: 1,
-                borderColor: theme.border,
-                borderRadius: 12,
-                backgroundColor: theme.card,
-                overflow: 'hidden',
-              }}
+          {/* Title */}
+          <View className="mb-3.5">
+            <Text
+              className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: theme.subtext }}
             >
+              {t('personas.fields.title').replace(' *', '')}
+            </Text>
+            <View className="rounded-xl border" style={{ borderColor: theme.border, backgroundColor: theme.card }}>
               <TextInput
-                multiline
-                value={summaryContent}
-                onChangeText={setSummaryContent}
+                value={summaryTitle}
+                onChangeText={setSummaryTitle}
+                placeholder="Context title"
                 placeholderTextColor={theme.subtext}
-                style={{
-                  padding: 12,
-                  color: theme.text,
-                  fontSize: 13,
-                  lineHeight: 20,
-                  textAlignVertical: 'top',
-                  minHeight: 200,
-                }}
+                className="px-3.5 py-3 text-[15px] font-semibold"
+                style={{ color: theme.text }}
               />
             </View>
-
-            {/* Variables pill list */}
-            {variables.length > 0 && (
-              <View style={{ width: 90, gap: 6 }}>
-                <Text style={{ fontSize: 10, fontWeight: '600', color: theme.subtext, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 2 }}>
-                  Vars
-                </Text>
-                {variables.map((v) => (
-                  <View
-                    key={v}
-                    style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 5,
-                      borderRadius: 8,
-                      backgroundColor: `${theme.primary}18`,
-                      borderWidth: 1,
-                      borderColor: `${theme.primary}35`,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10, fontWeight: '600', color: theme.primary }} numberOfLines={2}>
-                      [{v}]
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
           </View>
 
-          {/* Highlighted preview */}
-          <View
-            style={{
-              marginTop: 10,
-              padding: 12,
-              borderRadius: 12,
-              backgroundColor: theme.background,
-              borderWidth: 1,
-              borderColor: theme.border,
-            }}
-          >
-            <Text style={{ fontSize: 10, fontWeight: '600', color: theme.subtext, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
-              Preview with highlights
+          {/* Description */}
+          <View className="mb-3.5">
+            <Text
+              className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: theme.subtext }}
+            >
+              {t('personas.fields.description')}
             </Text>
-            {renderHighlightedContent()}
+            <View className="rounded-xl border" style={{ borderColor: theme.border, backgroundColor: theme.card }}>
+              <TextInput
+                value={summaryDesc}
+                onChangeText={setSummaryDesc}
+                placeholder="Short description"
+                placeholderTextColor={theme.subtext}
+                className="px-3.5 py-3 text-sm"
+                style={{ color: theme.text }}
+              />
+            </View>
           </View>
-        </View>
-      </ScrollView>
+
+          {/* Category */}
+          <View className="mb-4">
+            <Text
+              className="mb-2 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: theme.subtext }}
+            >
+              {t('personas.fields.category')}
+            </Text>
+            <View className="flex-row gap-2">
+              {['professional', 'personal', 'creative', 'technical'].map((cat) => (
+                <AnimatedChip
+                  key={cat}
+                  label={cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  selected={summaryCategory === cat}
+                  primary={theme.primary}
+                  border={theme.border}
+                  card={theme.card}
+                  text={theme.text}
+                  onPress={() => setSummaryCategory(cat)}
+                />
+              ))}
+            </View>
+          </View>
+
+          {/* Content + Variables */}
+          <View className="mb-5">
+            <Text
+              className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide"
+              style={{ color: theme.subtext }}
+            >
+              {t('personas.fields.content', { count: summaryContent.length })}
+            </Text>
+
+            <View className="flex-row gap-2.5">
+              <View
+                className="flex-1 overflow-hidden rounded-xl border"
+                style={{ borderColor: theme.border, backgroundColor: theme.card }}
+              >
+                <TextInput
+                  multiline
+                  value={summaryContent}
+                  onChangeText={setSummaryContent}
+                  placeholderTextColor={theme.subtext}
+                  maxLength={5000}
+                  className="p-3 text-[13px] leading-5"
+                  style={{ color: theme.text, textAlignVertical: 'top', minHeight: 200 }}
+                />
+              </View>
+
+              {variables.length > 0 && (
+                <View className="w-[90px] gap-1.5">
+                  <Text
+                    className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ color: theme.subtext }}
+                  >
+                    Vars
+                  </Text>
+                  {variables.map((v) => (
+                    <View
+                      key={v}
+                      className="rounded-lg border px-2 py-1.5"
+                      style={{ backgroundColor: `${theme.primary}18`, borderColor: `${theme.primary}35` }}
+                    >
+                      <Text
+                        className="text-[10px] font-semibold"
+                        style={{ color: theme.primary }}
+                        numberOfLines={2}
+                      >
+                        [{v}]
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            <View
+              className="mt-2.5 rounded-xl border p-3"
+              style={{ backgroundColor: theme.background, borderColor: theme.border }}
+            >
+              <Text
+                className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide"
+                style={{ color: theme.subtext }}
+              >
+                Preview with highlights
+              </Text>
+              {renderHighlightedContent()}
+            </View>
+          </View>
+        </ScrollView>
+      </Animated.View>
     );
   };
 
-  // ── Progress dots ──────────────────────────────────────────────────────
-  const renderDots = () => (
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14 }}>
-      {STEPS.map((_, i) => {
-        const done = isAnswered(i);
-        const active = i === stepIndex;
-        return (
-          <TouchableOpacity key={i} onPress={() => goTo(i)}>
-            <View
-              style={{
-                width: active ? 20 : 7,
-                height: 7,
-                borderRadius: 4,
-                backgroundColor: active
-                  ? theme.primary
-                  : done
-                  ? `${theme.primary}60`
-                  : theme.border,
+  // ── Progress / dots ──────────────────────────────────────────────────────
+  const progress = (stepIndex + 1) / TOTAL_STEPS;
+
+  const renderProgress = () => (
+    <View className="px-6 py-3.5">
+      <ProgressBar progress={progress} trackColor={theme.border} fillColor={theme.primary} />
+      <View className="mt-2.5 flex-row items-center justify-center gap-1.5">
+        {STEPS.map((_, i) => {
+          const done = isAnswered(i);
+          const active = i === stepIndex;
+          return (
+            <TouchableOpacity
+              key={i}
+              onPress={() => {
+                tap(Haptics.ImpactFeedbackStyle.Light);
+                goTo(i, i > stepIndex ? 'forward' : 'backward');
               }}
-            />
-          </TouchableOpacity>
-        );
-      })}
+            >
+              <View
+                className={active ? 'h-[7px] w-5 rounded-full' : 'h-[7px] w-[7px] rounded-full'}
+                style={{ backgroundColor: active ? theme.primary : done ? `${theme.primary}60` : theme.border }}
+              />
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-      <View style={{ flex: 1, backgroundColor: theme.background }}>
+      <View className="flex-1" style={{ backgroundColor: theme.background }}>
 
-        {/* ── Modal header ──────────────────────────────────────────────── */}
+        {/* Header */}
         <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 16,
-            paddingTop: insets.top + 10,
-            paddingBottom: 12,
-            borderBottomWidth: 1,
-            borderBottomColor: theme.border,
-          }}
+          className="flex-row items-center justify-between border-b px-4 pb-3"
+          style={{ borderBottomColor: theme.border, paddingTop: insets.top + 10 }}
         >
-          <TouchableOpacity onPress={handleBack} style={{ padding: 4 }}>
+          <TouchableOpacity onPress={handleBack} className="p-1">
             <Ionicons name="arrow-back" size={22} color={theme.text} />
           </TouchableOpacity>
 
-          <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text }}>
-            {showSummary ? 'Your context' : `Context wizard  ${stepIndex + 1}/${TOTAL_STEPS}`}
+          <Text className="text-[15px] font-bold" style={{ color: theme.text }}>
+            {showSummary
+              ? (isEditMode ? t('personas.steps.review') : 'Your context')
+              : `Context wizard  ${stepIndex + 1}/${TOTAL_STEPS}`}
           </Text>
 
-          <TouchableOpacity onPress={onClose} style={{ padding: 4 }}>
+          <TouchableOpacity onPress={onClose} className="p-1">
             <Ionicons name="close" size={22} color={theme.subtext} />
           </TouchableOpacity>
         </View>
 
-        {/* ── Body ──────────────────────────────────────────────────────── */}
+        {/* Body */}
         {showSummary ? (
           renderSummary()
         ) : (
-          <>
-            {/* Step carousel */}
-            <FlatList
-              ref={flatRef}
-              data={STEPS}
-              keyExtractor={(_, i) => String(i)}
-              renderItem={renderStep}
-              horizontal
-              pagingEnabled
-              scrollEnabled={false}
-              showsHorizontalScrollIndicator={false}
-              style={{ flex: 1, marginTop: 24 }}
-              getItemLayout={(_, index) => ({
-                length: SCREEN_WIDTH,
-                offset: SCREEN_WIDTH * index,
-                index,
-              })}
-            />
-
-            {/* Progress dots */}
-            {renderDots()}
-          </>
+          <Animated.View style={[modalContentStyle, { flex: 1 }]}>
+            <View className="mt-6 flex-1">{renderCurrentStep()}</View>
+            {renderProgress()}
+          </Animated.View>
         )}
 
-        {/* ── Footer ────────────────────────────────────────────────────── */}
+        {/* Footer */}
         <View
-          style={{
-            borderTopWidth: 1,
-            borderTopColor: theme.border,
-            paddingHorizontal: 16,
-            paddingTop: 12,
-            paddingBottom: insets.bottom + 12,
-            backgroundColor: theme.card,
-          }}
+          className="border-t px-4 pt-3"
+          style={{ borderTopColor: theme.border, paddingBottom: insets.bottom + 12, backgroundColor: theme.card }}
         >
           {showSummary ? (
-            // Summary action buttons
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity
-                onPress={handleBack}
-                style={{
-                  flex: 1,
-                  alignItems: 'center',
-                  paddingVertical: 13,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                }}
-              >
-                <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>Back</Text>
-              </TouchableOpacity>
+            <View className="flex-row gap-2.5">
+              {/* Bouton Back masqué en mode édition (le header suffit) */}
+              {!isEditMode && (
+                <SecondaryButton onPress={handleBack} border={theme.border}>
+                  <Text className="text-sm font-semibold" style={{ color: theme.text }}>
+                    {t('personas.back')}
+                  </Text>
+                </SecondaryButton>
+              )}
 
-              <TouchableOpacity
-                onPress={handleCopy}
-                style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  paddingVertical: 13,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                  backgroundColor: theme.background,
-                }}
-              >
+              <SecondaryButton onPress={handleCopy} border={theme.border} bg={theme.background}>
                 <Ionicons name="copy-outline" size={15} color={theme.text} />
-                <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>Copy</Text>
-              </TouchableOpacity>
+                <Text className="text-sm font-semibold" style={{ color: theme.text }}>
+                  {t('common.copy')}
+                </Text>
+              </SecondaryButton>
 
-              <TouchableOpacity
-                onPress={handleShare}
-                style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  paddingVertical: 13,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                  backgroundColor: theme.background,
-                }}
-              >
+              <SecondaryButton onPress={handleShare} border={theme.border} bg={theme.background}>
                 <Ionicons name="share-outline" size={15} color={theme.text} />
-                <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>Share</Text>
-              </TouchableOpacity>
+                <Text className="text-sm font-semibold" style={{ color: theme.text }}>
+                  {t('common.share')}
+                </Text>
+              </SecondaryButton>
 
-              <TouchableOpacity
+              <PrimaryButton
                 onPress={handleSave}
                 disabled={loading}
-                style={{
-                  flex: 1.2,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 5,
-                  paddingVertical: 13,
-                  borderRadius: 12,
-                  backgroundColor: theme.primary,
-                }}
+                loading={loading}
+                bg={theme.primary}
+                className="flex-[1.2]"
+                hapticStyle={Haptics.ImpactFeedbackStyle.Medium}
               >
-                {loading
-                  ? <ActivityIndicator size="small" color="#FFF" />
-                  : <>
-                      <Ionicons name="checkmark-done-outline" size={15} color="#FFF" />
-                      <Text style={{ fontSize: 14, fontWeight: '700', color: '#FFF' }}>Save</Text>
-                    </>
-                }
-              </TouchableOpacity>
+                <Ionicons name="checkmark-done-outline" size={15} color="#FFF" />
+                <Text className="text-sm font-bold text-white">
+                  {isEditMode ? t('common.save') : t('personas.reviewSave')}
+                </Text>
+              </PrimaryButton>
             </View>
           ) : (
-            // Wizard next/back buttons
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableOpacity
-                onPress={handleBack}
-                style={{
-                  paddingVertical: 13,
-                  paddingHorizontal: 20,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: theme.border,
-                }}
-              >
-                <Text style={{ fontSize: 14, fontWeight: '600', color: theme.text }}>
-                  {stepIndex === 0 ? 'Cancel' : 'Back'}
+            <View className="flex-row gap-2.5">
+              <SecondaryButton onPress={handleBack} border={theme.border} style={{ flex: 0 }}>
+                <Text
+                  className="px-2 text-sm font-semibold"
+                  style={{ color: theme.text }}
+                >
+                  {stepIndex === 0 ? t('personas.cancel') : t('personas.back')}
                 </Text>
-              </TouchableOpacity>
+              </SecondaryButton>
 
-              <TouchableOpacity
-                onPress={handleNext}
-                style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingVertical: 13,
-                  borderRadius: 12,
-                  backgroundColor: theme.primary,
-                }}
-              >
-                <Text style={{ fontSize: 15, fontWeight: '700', color: '#FFF' }}>
-                  {stepIndex === TOTAL_STEPS - 1 ? 'Generate context' : 'Next'}
+              <PrimaryButton onPress={handleNext} bg={theme.primary} hapticStyle={Haptics.ImpactFeedbackStyle.Light}>
+                <Text className="text-[15px] font-bold text-white">
+                  {stepIndex === TOTAL_STEPS - 1 ? 'Generate context' : t('personas.next')}
                 </Text>
                 <Ionicons
                   name={stepIndex === TOTAL_STEPS - 1 ? 'sparkles-outline' : 'arrow-forward'}
                   size={17}
                   color="#FFF"
                 />
-              </TouchableOpacity>
+              </PrimaryButton>
             </View>
           )}
         </View>
