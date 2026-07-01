@@ -17,6 +17,8 @@ interface InstallationConfig {
   appVersion: string;
 }
 
+type SocialProvider = 'google' | 'apple' | 'linkedin-openid';
+
 interface AuthContextType {
   user: User | null;
   token: AuthToken | null;
@@ -27,6 +29,13 @@ interface AuthContextType {
   logout: () => Promise<void>;
   clearError: () => void;
   installationConfig: InstallationConfig | null;
+  // ── Social auth ──────────────────────────────────────────────────────────
+  loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithApple: (identityToken: string) => Promise<void>;
+  loginWithSocialCallback: (
+    provider: SocialProvider,
+    params: { code?: string; id_token?: string }
+  ) => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -138,6 +147,60 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  // ========== SOCIAL AUTH — GOOGLE ==========
+  const loginWithGoogle = async (idToken: string) => {
+    try {
+      setError(null);
+      setLoading(true);
+      const response = await ApiService.loginWithGoogle(idToken);
+      setUser(response.user);
+      setToken(response.token);
+    } catch (err: any) {
+      const errorMessage = err.response?.data?.message || 'Google login failed';
+      setError(errorMessage);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ========== SOCIAL AUTH — APPLE ==========
+  const loginWithApple = async (identityToken: string) => {
+    try {
+      setError(null);
+      setLoading(true);
+      const response = await ApiService.loginWithApple(identityToken);
+      setUser(response.user);
+      setToken(response.token);
+    } catch (err: any) {
+      const errorMessage = err.response?.data?.message || 'Apple login failed';
+      setError(errorMessage);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ========== SOCIAL AUTH — CALLBACK GÉNÉRIQUE (ex: LinkedIn) ==========
+  const loginWithSocialCallback = async (
+    provider: SocialProvider,
+    params: { code?: string; id_token?: string }
+  ) => {
+    try {
+      setError(null);
+      setLoading(true);
+      const response = await ApiService.socialAuthCallback(provider, params);
+      setUser(response.user);
+      setToken(response.token);
+    } catch (err: any) {
+      const errorMessage = err.response?.data?.message || 'Social login failed';
+      setError(errorMessage);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // ========== LOGOUT ==========
   const logout = async () => {
     try {
@@ -168,6 +231,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         logout,
         clearError,
         installationConfig,
+        loginWithGoogle,
+        loginWithApple,
+        loginWithSocialCallback,
       }}
     >
       {children}

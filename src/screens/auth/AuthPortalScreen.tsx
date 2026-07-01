@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   ScrollView,
@@ -15,10 +15,21 @@ import { useTheme } from '../../context/ThemeContext'; // Consommation du thème
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; // Gestion dynamique des encoches et barres système
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as WebBrowser from 'expo-web-browser';
+import * as Crypto from 'expo-crypto';
+import * as Google from 'expo-auth-session/providers/google';
 import '../../../global.css';
 
+WebBrowser.maybeCompleteAuthSession();
+
+// Remplace par tes vrais Client IDs (Google Cloud Console)
+const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '';
+const GOOGLE_ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '';
+const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || '';
+
 export default function AuthPortalScreen() {
-  const { login, register, loading, error, clearError, installationConfig } = useAuth();
+  const { login, register, loading, error, clearError, installationConfig, loginWithGoogle, loginWithApple } = useAuth();
   const { theme } = useTheme(); // Consommation du thème dynamique
   const insets = useSafeAreaInsets(); // Gestion dynamique des encoches et barres système
   const { t } = useTranslation();
@@ -29,6 +40,102 @@ export default function AuthPortalScreen() {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'apple' | 'google' | null>(null);
+
+  // ── Vérifie la disponibilité d'Apple Sign-In (iOS uniquement) ──────────────
+  useEffect(() => {
+  if (Platform.OS === 'ios') {
+    AppleAuthentication.isAvailableAsync()
+      .then((available) => {
+        console.log('[AppleAuth] isAvailableAsync:', available);
+        setAppleAvailable(available);
+      })
+      .catch((err) => {
+        console.error('[AppleAuth] isAvailableAsync failed:', err);
+      });
+  }
+}, []);
+
+  // ── Config Google Sign-In (expo-auth-session) ───────────────────────────────
+  const [, googleResponse, promptGoogleAsync] = Google.useAuthRequest({
+    iosClientId: GOOGLE_IOS_CLIENT_ID,
+    androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+  });
+
+  useEffect(() => {
+    const handleGoogleResponse = async () => {
+      if (googleResponse?.type === 'success') {
+        const idToken = googleResponse.authentication?.idToken;
+        if (!idToken) {
+          Alert.alert(t('common.error'), t('auth.googleError', { defaultValue: 'Google sign-in failed.' }));
+          return;
+        }
+        try {
+          setSocialLoading('google');
+          clearError();
+          await loginWithGoogle(idToken);
+        } catch (err) {
+          console.error('Google login failed:', err);
+          Alert.alert(t('common.error'), t('auth.googleError', { defaultValue: 'Google sign-in failed.' }));
+        } finally {
+          setSocialLoading(null);
+        }
+      } else if (googleResponse?.type === 'error') {
+        Alert.alert(t('common.error'), t('auth.googleError', { defaultValue: 'Google sign-in failed.' }));
+      }
+    };
+    handleGoogleResponse();
+  }, [googleResponse]);
+
+  const handleGooglePress = async () => {
+    if (loading || socialLoading) return;
+    try {
+      await promptGoogleAsync();
+    } catch (err) {
+      console.error('Google prompt failed:', err);
+    }
+  };
+
+  // ── Apple Sign-In ────────────────────────────────────────────────────────────
+  const handleApplePress = async () => {
+    if (loading || socialLoading) return;
+    try {
+      setSocialLoading('apple');
+      clearError();
+
+      const rawNonce = Crypto.randomUUID();
+      const hashedNonce = await Crypto.digestStringAsync(
+        Crypto.CryptoDigestAlgorithm.SHA256,
+        rawNonce
+      );
+
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: hashedNonce,
+      });
+
+      if (!credential.identityToken) {
+        throw new Error('No identity token returned by Apple');
+      }
+
+      await loginWithApple(credential.identityToken);
+    } catch (err: any) {
+      if (err.code === 'ERR_REQUEST_CANCELED') {
+        // L'utilisateur a annulé — pas d'alerte nécessaire
+        return;
+      }
+      console.error('Apple login failed:', err);
+      Alert.alert(t('common.error'), t('auth.appleError', { defaultValue: 'Apple sign-in failed.' }));
+    } finally {
+      setSocialLoading(null);
+    }
+  };
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -66,6 +173,8 @@ export default function AuthPortalScreen() {
       console.error('Register failed:', err);
     }
   };
+
+  const isBusy = loading || socialLoading !== null;
 
   return (
     <View className="flex-1" style={{ backgroundColor: theme.background }}>
@@ -133,7 +242,7 @@ export default function AuthPortalScreen() {
                     placeholderTextColor={theme.subtext}
                     value={firstName}
                     onChangeText={setFirstName}
-                    editable={!loading}
+                    editable={!isBusy}
                   />
                 </View>
 
@@ -146,7 +255,7 @@ export default function AuthPortalScreen() {
                     placeholderTextColor={theme.subtext}
                     value={lastName}
                     onChangeText={setLastName}
-                    editable={!loading}
+                    editable={!isBusy}
                   />
                 </View>
               </>
@@ -164,7 +273,7 @@ export default function AuthPortalScreen() {
                 autoCapitalize="none"
                 value={email}
                 onChangeText={setEmail}
-                editable={!loading}
+                editable={!isBusy}
               />
             </View>
 
@@ -180,7 +289,7 @@ export default function AuthPortalScreen() {
                   secureTextEntry={!showPassword}
                   value={password}
                   onChangeText={setPassword}
-                  editable={!loading}
+                  editable={!isBusy}
                 />
                 <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
                   <Ionicons
@@ -206,9 +315,9 @@ export default function AuthPortalScreen() {
             {/* Bouton principal */}
             <TouchableOpacity
               className="rounded-lg items-center py-3 mt-2 mb-2"
-              style={{ backgroundColor: theme.primary, opacity: loading ? 0.5 : 1 }}
+              style={{ backgroundColor: theme.primary, opacity: isBusy ? 0.5 : 1 }}
               onPress={mode === 'login' ? handleLogin : handleRegister}
-              disabled={loading}
+              disabled={isBusy}
             >
               {loading ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
@@ -236,13 +345,48 @@ export default function AuthPortalScreen() {
 
           {/* Options de connexion sociale */}
           <View className="flex-row" style={{ gap: 12, marginBottom: 24 }}>
-            <TouchableOpacity className="flex-1 flex-row items-center justify-center rounded-lg py-3" style={{ backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }}>
-              <Ionicons name="logo-apple" size={22} color={theme.text} />
-              <Text className="ml-2 font-semibold" style={{ color: theme.text }}>Apple</Text>
-            </TouchableOpacity>
-            <TouchableOpacity className="flex-1 flex-row items-center justify-center rounded-lg py-3" style={{ backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }}>
-              <Ionicons name="logo-google" size={22} color={theme.text} />
-              <Text className="ml-2 font-semibold" style={{ color: theme.text }}>Google</Text>
+            {(Platform.OS !== 'ios' || appleAvailable) && (
+              <TouchableOpacity
+                onPress={handleApplePress}
+                disabled={isBusy || (Platform.OS === 'ios' && !appleAvailable)}
+                className="flex-1 flex-row items-center justify-center rounded-lg py-3"
+                style={{
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                  borderWidth: 1,
+                  opacity: isBusy ? 0.6 : 1,
+                }}
+              >
+                {socialLoading === 'apple' ? (
+                  <ActivityIndicator size="small" color={theme.text} />
+                ) : (
+                  <>
+                    <Ionicons name="logo-apple" size={22} color={theme.text} />
+                    <Text className="ml-2 font-semibold" style={{ color: theme.text }}>Apple</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              onPress={handleGooglePress}
+              disabled={isBusy}
+              className="flex-1 flex-row items-center justify-center rounded-lg py-3"
+              style={{
+                backgroundColor: theme.card,
+                borderColor: theme.border,
+                borderWidth: 1,
+                opacity: isBusy ? 0.6 : 1,
+              }}
+            >
+              {socialLoading === 'google' ? (
+                <ActivityIndicator size="small" color={theme.text} />
+              ) : (
+                <>
+                  <Ionicons name="logo-google" size={22} color={theme.text} />
+                  <Text className="ml-2 font-semibold" style={{ color: theme.text }}>Google</Text>
+                </>
+              )}
             </TouchableOpacity>
           </View>
 
