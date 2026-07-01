@@ -12,7 +12,17 @@ import {
   PaginatedResponse,
   ReportReason,
   ExplorePromptsParams,
-  ExplorePromptsResponse
+  ExplorePromptsResponse,
+  ExplorePrompt,
+  PublicUserProfile,
+  CreatorProfileResponse,
+  CreatorContext,
+  PaginatedApiResponse,
+  SocialProvider,
+  ProfileSettingsResponse,
+  UpdateProfilePayload,
+  UpdateProfileResponse,
+  CreatorPromptItem
 } from '../types';
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://app-copy-and-prompt-app-axveut-3748dd-212-47-65-107.nip.io/api';
@@ -182,10 +192,63 @@ class ApiService {
     }
   }
 
+  /**
+   * POST /auth/logout-all
+   * Révoque tous les tokens actifs de l'utilisateur (toutes les sessions/appareils).
+   */
+  async logoutAllDevices(): Promise<{ message: string }> {
+    const response = await this.api.post('/auth/logout-all');
+    await this.clearTokens();
+    return response.data;
+  }
+
   async getUserProfile(): Promise<User> {
     const response = await this.api.get('/user');
     await SecureStore.setItemAsync('userData', JSON.stringify(response.data));
     return response.data;
+  }
+
+  // ============================================================================
+  // 🔑 SOCIAL AUTH (Google / Apple / callback générique)
+  // ============================================================================
+
+  /**
+   * POST /auth/google
+   * Login via un id_token Google natif (Google Sign-In SDK).
+   */
+  async loginWithGoogle(idToken: string, deviceName?: string): Promise<AuthResponse> {
+    const response = await this.api.post('/auth/google', {
+      id_token: idToken,
+      device_name: deviceName
+    });
+    return this.handleAuthSuccess(response.data);
+  }
+
+  /**
+   * POST /auth/apple
+   * Login via un identity_token Apple natif (Sign in with Apple).
+   */
+  async loginWithApple(identityToken: string, deviceName?: string): Promise<AuthResponse> {
+    const response = await this.api.post('/auth/apple', {
+      identity_token: identityToken,
+      device_name: deviceName
+    });
+    return this.handleAuthSuccess(response.data);
+  }
+
+  /**
+   * POST /auth/social/callback
+   * Callback OAuth générique — utilisé notamment pour LinkedIn (code d'autorisation).
+   */
+  async socialAuthCallback(
+    provider: SocialProvider,
+    params: { code?: string; id_token?: string; device_name?: string }
+  ): Promise<AuthResponse> {
+    const response = await this.api.post('/auth/social/callback', {
+      provider,
+      ...params
+    });
+    return this.handleAuthSuccess(response.data);
   }
 
   // ============================================================================
@@ -452,6 +515,118 @@ class ApiService {
 
   async sendContactMessage(payload: { name: string; email: string; subject: string; message: string }): Promise<{ success: boolean }> {
     const response = await this.api.post('/contact', payload);
+    return response.data;
+  }
+
+  // ============================================================================
+  // 🌍 PUBLIC USER / CREATOR PROFILE
+  // ============================================================================
+
+  /**
+   * GET /users/{user}
+   * Profil public basique — utile pour un affichage léger (ex: preview dans une liste).
+   */
+  async getPublicUserProfile(userId: number): Promise<{ user: PublicUserProfile }> {
+    const response = await this.api.get(`/users/${userId}`);
+    return response.data;
+  }
+
+  /**
+   * GET /creators/{user}
+   * Profil créateur complet : stats (exp, level, badge, followers…) + prompts + contexts.
+   * À utiliser pour UserProfileScreen.
+   */
+  async getCreatorProfile(userId: number): Promise<CreatorProfileResponse> {
+    const response = await this.api.get(`/creators/${userId}`);
+    return response.data;
+  }
+
+  /**
+   * GET /creators/{user}/prompts
+   * Prompts publiés d'un créateur, paginés.
+   */
+  async getCreatorPrompts(userId: number, page = 1): Promise<PaginatedApiResponse<CreatorPromptItem>> {
+    const response = await this.api.get(`/creators/${userId}/prompts`, { params: { page } });
+    return response.data;
+  }
+
+  /**
+   * GET /creators/{user}/contexts
+   * Contexts publics d'un créateur, paginés.
+   */
+  async getCreatorContexts(userId: number, page = 1): Promise<PaginatedApiResponse<CreatorContext>> {
+    const response = await this.api.get(`/creators/${userId}/contexts`, { params: { page } });
+    return response.data;
+  }
+
+  // ============================================================================
+  // 👤 PROFIL & PARAMÈTRES DÉTAILLÉS
+  // ============================================================================
+
+  /**
+   * GET /users/me/profile
+   * Récupère toutes les settings du profil (infos user, préférences de notif,
+   * genai tools/use cases disponibles + sélectionnés, progression de la récompense).
+   */
+  async getProfileSettings(): Promise<ProfileSettingsResponse> {
+    const response = await this.api.get('/users/me/profile');
+    return response.data;
+  }
+
+  /**
+   * PATCH /users/me/profile
+   * Met à jour le profil (multipart/form-data car avatar potentiellement inclus).
+   */
+  async updateProfile(payload: UpdateProfilePayload): Promise<UpdateProfileResponse> {
+    const formData = new FormData();
+    formData.append('name', payload.name);
+    formData.append('email', payload.email);
+    formData.append('username', payload.username);
+
+    if (payload.bio != null) formData.append('bio', payload.bio);
+    if (payload.website != null) formData.append('website', payload.website);
+    if (payload.location != null) formData.append('location', payload.location);
+    if (payload.job_title != null) formData.append('job_title', payload.job_title);
+    if (payload.sector != null) formData.append('sector', payload.sector);
+    if (payload.company_description != null) formData.append('company_description', payload.company_description);
+
+    if (payload.avatar) {
+      // @ts-expect-error RN FormData accepte { uri, name, type }
+      formData.append('avatar', payload.avatar);
+    }
+
+    payload.genai_tool_ids?.forEach(id => formData.append('genai_tool_ids[]', String(id)));
+    payload.use_case_ids?.forEach(id => formData.append('use_case_ids[]', String(id)));
+
+    const response = await this.api.patch('/users/me/profile', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    });
+    return response.data;
+  }
+
+  /**
+   * PATCH /users/me/password
+   */
+  async updatePassword(
+    currentPassword: string,
+    password: string,
+    passwordConfirmation: string
+  ): Promise<{ message: string }> {
+    const response = await this.api.patch('/users/me/password', {
+      current_password: currentPassword,
+      password,
+      password_confirmation: passwordConfirmation
+    });
+    return response.data;
+  }
+
+  /**
+   * POST /users/me/email
+   * Envoie un email de vérification vers la nouvelle adresse (le changement n'est
+   * effectif qu'après confirmation).
+   */
+  async requestEmailChange(email: string, password: string): Promise<{ message: string }> {
+    const response = await this.api.post('/users/me/email', { email, password });
     return response.data;
   }
 

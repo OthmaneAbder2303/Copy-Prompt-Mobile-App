@@ -267,3 +267,216 @@ export interface ExplorePromptsParams {
   page?: number;
   per_page?: number;
 }
+
+
+// ============================================================================
+// 🌍 PUBLIC USER / CREATOR PROFILE
+// ============================================================================
+
+export interface PublicUserProfile {
+  id: number;
+  name: string;
+  username: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  website: string | null;
+  location: string | null;
+  job_title: string | null;
+  sector: string | null;
+  company_description: string | null;
+  plan: string;
+  total_prompts_created: number;
+  created_at: string;
+}
+
+export interface CreatorProfile {
+  id: number;
+  name: string;
+  username: string;
+  avatar_url: string | null;
+  plan: string;
+  total_prompts_created: number;
+  bio: string | null;
+  exp: number;
+  level: number;
+  badge: string;
+  followers_count: number;
+  following_count: number;
+  total_likes_received: number;
+  total_copies_received: number;
+  created_at: string;
+}
+
+// Forme du prompt telle que renvoyée par /creators/{user} et /creators/{user}/prompts
+// (différente de ExplorePrompt : author est ici une simple string, pas un objet)
+export interface CreatorPromptItem {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  category: string;
+  tags: string[];
+  language: string;
+  score: number;
+  is_public: boolean;
+  is_published: boolean;
+  author_id: number | null;
+  folder_id: string | null;
+  shared_prompt_id: string | null;
+  author: string | null;
+  copies_count: number;
+  likes_count: number;
+  comments_count: number;
+  views: number;
+  average_rating: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreatorContext {
+  id: string;
+  title: string;
+  description: string | null;
+  content: string;
+  category: string;
+  created_at: string;
+}
+
+export interface CreatorProfileResponse {
+  creator: CreatorProfile;
+  prompts: CreatorPromptItem[];
+  contexts: CreatorContext[];
+}
+
+export interface PaginationLink {
+  url: string | null;
+  label: string;
+  active: boolean;
+}
+
+export interface PaginatedApiResponse<T> {
+  current_page: number;
+  data: T[];
+  first_page_url: string | null;
+  from: number | null;
+  last_page_url: string | null;
+  last_page: number;
+  links: PaginationLink[];
+  next_page_url: string | null;
+  path: string | null;
+  per_page: number;
+  prev_page_url: string | null;
+  to: number | null;
+  total: number;
+}
+
+// ============================================================================
+// 🔑 SOCIAL AUTH
+// ============================================================================
+
+export type SocialProvider = 'google' | 'apple' | 'linkedin-openid';
+
+// ============================================================================
+// 👤 PROFILE SETTINGS (page complète /users/me/profile)
+// ============================================================================
+
+export interface NotificationPreferences {
+  email_enabled: boolean;
+  in_app_enabled: boolean;
+  notify_comments: boolean;
+  notify_followers: boolean;
+  notify_ratings: boolean;
+  notify_copies: boolean;
+  notify_weekly_digest: boolean;
+}
+
+export interface ProfileCompletionField {
+  key: string;
+  completed: boolean;
+}
+
+export interface ProfileCompletionReward {
+  fields: ProfileCompletionField[];
+  completed_count: number;
+  total_count: number;
+  percent: number;
+  is_complete: boolean;
+  reward_claimed: boolean;
+  reward_available: boolean;
+  reward_prompts: number;
+  should_show_modal: string;
+}
+
+export interface GenaiToolOrUseCase {
+  id: number;
+  name: string;
+  slug: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface ProfileSettingsUser {
+  id: number;
+  name: string;
+  email: string;
+  username: string | null;
+  bio: string | null;
+  website: string | null;
+  location: string | null;
+  avatar_url: string | null;
+  plan: string;
+  profile_completion_reward_claimed: boolean;
+  profile_completion_reward_available: boolean;
+  email_verified_at: string;
+  job_title: string | null;
+  sector: string | null;
+  company_description: string | null;
+}
+
+export interface ProfileSettingsResponse {
+  user: ProfileSettingsUser;
+  mustVerifyEmail: string;
+  status: unknown;
+  hasGoogleAccount: boolean;
+  hasLinkedInAccount: boolean;
+  hasPassword: string;
+  locale: string;
+  theme: string;
+  canManageTwoFactor: boolean;
+  twoFactorEnabled: string;
+  requiresConfirmation: string;
+  notificationPreferences: NotificationPreferences;
+  genaiTools: GenaiToolOrUseCase[];
+  useCases: GenaiToolOrUseCase[];
+  userGenaiToolIds: number[];
+  userUseCaseIds: number[];
+  profileCompletionReward: ProfileCompletionReward;
+  profileRewardGranted: boolean;
+}
+
+export interface RNFileUpload {
+  uri: string;
+  name: string;
+  type: string;
+}
+
+export interface UpdateProfilePayload {
+  name: string;
+  email: string;
+  username: string;
+  bio?: string | null;
+  website?: string | null;
+  location?: string | null;
+  job_title?: string | null;
+  sector?: string | null;
+  company_description?: string | null;
+  avatar?: RNFileUpload | null;
+  genai_tool_ids?: number[] | null;
+  use_case_ids?: number[] | null;
+}
+
+export interface UpdateProfileResponse {
+  message: string;
+  user: ProfileSettingsUser;
+}
