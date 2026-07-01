@@ -450,6 +450,22 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const toggleUseCase = (useCase: string) =>
     setSelectedUseCases(prev => prev.includes(useCase) ? prev.filter(u => u !== useCase) : [...prev, useCase]);
 
+  // ── Construit le tableau `notificationPreferences` attendu par PATCH /users/me/settings ──
+  const buildNotificationPreferences = (
+    channels: typeof notifChannels,
+    types: typeof notifTypes
+  ): string[] => {
+    const prefs: string[] = [];
+    if (channels.email) prefs.push('email_enabled');
+    if (channels.inApp) prefs.push('in_app_enabled');
+    if (types.comments) prefs.push('notify_comments');
+    if (types.followers) prefs.push('notify_followers');
+    if (types.ratings) prefs.push('notify_ratings');
+    if (types.copies) prefs.push('notify_copies');
+    if (types.digest) prefs.push('notify_weekly_digest');
+    return prefs;
+  };
+
   const handleLanguagePreferenceChange = async (next: SupportedLanguage) => {
     setProfileLanguage(next);
     await setLanguage(next);
@@ -457,6 +473,21 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       const updated = { ...currentUser, locale: next };
       setCurrentUser(updated);
       await ApiService.updateUserLocalData(updated);
+    }
+    try {
+      await ApiService.updateUserSettings({ locale: next });
+    } catch (err) {
+      console.error('Error syncing locale with backend:', err);
+    }
+  };
+
+  const handleThemeChange = async (nextDark: boolean) => {
+    if (isDarkMode === nextDark) return;
+    toggleTheme();
+    try {
+      await ApiService.updateUserSettings({ theme: nextDark ? 'dark' : 'light' });
+    } catch (err) {
+      console.error('Error syncing theme with backend:', err);
     }
   };
 
@@ -494,7 +525,27 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       setUserPersona(created);
     }
     await setLanguage(profileLanguage);
+    await ApiService.updateUserSettings({ locale: profileLanguage });
     await loadBackendData();
+  };
+
+  const handleSaveNotifications = async () => {
+    try {
+      setLoading(true);
+      await ApiService.updateUserSettings({
+        notificationPreferences: buildNotificationPreferences(notifChannels, notifTypes),
+      });
+      if (currentUser) {
+        const updated = { ...currentUser, weekly_digest: notifTypes.digest };
+        setCurrentUser(updated);
+        await ApiService.updateUserLocalData(updated);
+      }
+    } catch (err) {
+      console.error('Error saving notification preferences:', err);
+      Alert.alert(t('common.error'), t('profile.alerts.dataExportError', { defaultValue: 'Something went wrong. Please try again.' }));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleUpdateEmail = async () => {
@@ -825,6 +876,8 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 </View>
                 <Switch value={notifTypes.digest} onValueChange={v => setNotifTypes(prev => ({ ...prev, digest: v }))} trackColor={{ true: theme.primary }} />
               </View>
+
+              <SaveButton label={t('profile.saveProfile', { defaultValue: 'Save' })} onPress={handleSaveNotifications} theme={theme} />
             </View>
           </View>
         </TabPane>
@@ -855,7 +908,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 <TouchableOpacity
                   key={opt.label}
                   style={{ flex: 1, height: 42, borderRadius: 10, margin: 4, justifyContent: 'center', alignItems: 'center', backgroundColor: isDarkMode === opt.dark ? theme.primary : 'transparent' }}
-                  onPress={isDarkMode !== opt.dark ? toggleTheme : undefined}
+                  onPress={() => handleThemeChange(opt.dark)}
                 >
                   <Text style={{ fontWeight: '600', color: isDarkMode === opt.dark ? '#fff' : theme.text }}>{opt.label}</Text>
                 </TouchableOpacity>

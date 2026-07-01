@@ -138,11 +138,13 @@ export interface PromptFolder {
   created_at?: string;
 }
 
+
 export interface SavedPrompt {
-  id: string; // UUID du saved_prompt
-  prompt_id: string; // UUID du prompt public
+  saved_prompt_id: string;
   folder_id: string | null;
-  created_at?: string;
+  folder_name: string | null;
+  saved_at: string;
+  prompt: CommunityPrompt; // ou le type déjà existant qui décrit un prompt complet (title, content, tags, author, ...)
 }
 
 export interface CommunityPrompt {

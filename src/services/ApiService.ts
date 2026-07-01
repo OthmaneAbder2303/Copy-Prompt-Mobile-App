@@ -454,6 +454,26 @@ class ApiService {
     const response = await this.api.post('/contact', payload);
     return response.data;
   }
+
+  // ========== PARAMÈTRES UTILISATEUR ==========
+
+  /**
+   * PATCH /users/me/settings
+   * Met à jour le thème, la langue et/ou les préférences de notifications de l'utilisateur.
+   * Tous les champs sont optionnels — n'envoyer que ce qui doit changer.
+   *
+   * notificationPreferences accepte un tableau parmi :
+   * 'email_enabled' | 'in_app_enabled' | 'notify_comments' | 'notify_followers' |
+   * 'notify_ratings' | 'notify_copies' | 'notify_weekly_digest'
+   */
+  async updateUserSettings(payload: {
+    theme?: 'system' | 'light' | 'dark' | null;
+    locale?: string | null;
+    notificationPreferences?: string[] | null;
+  }): Promise<{ message: string }> {
+    const response = await this.api.patch('/users/me/settings', payload);
+    return response.data;
+  }
 }
 
 export default new ApiService();

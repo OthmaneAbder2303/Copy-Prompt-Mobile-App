@@ -303,14 +303,18 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   }, [promptId]);
 
   // ─── Check if this prompt is already saved in the user's library ────────
+  // Confirmed shape from GET /library/saved:
+  // { saved_prompt_id, folder_id, folder_name, saved_at, prompt: { id, title, ... } }
   useEffect(() => {
     if (isOwner) return; // owners don't need the save/unsave button at all
     const checkIfSaved = async () => {
       try {
         setCheckingSaved(true);
         const saved = await ApiService.getSavedPrompts();
-        const match = (saved ?? []).find(sp => sp.prompt_id === promptId);
-        setSavedPromptId(match ? match.id : null);
+        const match = (saved ?? []).find(
+          (sp: any) => String(sp.prompt?.id) === String(promptId)
+        );
+        setSavedPromptId(match ? match.saved_prompt_id : null);
       } catch (err) {
         console.error('Error checking saved status:', err);
       } finally {
@@ -660,7 +664,7 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         contentContainerStyle={{
           paddingTop: insets.top + 52,
           paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 100,
+          paddingBottom: insets.bottom + 24,
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -874,95 +878,86 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
             )}
           </View>
         </FadeSlideIn>
+
+        {/* ── Action row: now part of the normal scroll flow, shown only when scrolled to the bottom ── */}
+        <View style={[styles.inlineActionWrapper, { borderTopColor: theme.border }]}>
+          {isOwner ? (
+            <BottomActionRow>
+              <SpringPress
+                onPress={ownerActionLoading ? undefined : (isPublished ? handleUnpublish : handleRepublish)}
+                disabled={ownerActionLoading}
+                style={[
+                  styles.bottomPill,
+                  {
+                    backgroundColor: isPublished ? 'transparent' : theme.primary,
+                    borderWidth: 1,
+                    borderColor: isPublished ? '#FF3B30' : theme.primary,
+                  },
+                ]}
+              >
+                {ownerActionLoading ? (
+                  <ActivityIndicator size="small" color={isPublished ? '#FF3B30' : '#FFF'} />
+                ) : (
+                  <>
+                    <Ionicons
+                      name={isPublished ? 'eye-off-outline' : 'earth-outline'}
+                      size={13}
+                      color={isPublished ? '#FF3B30' : '#FFF'}
+                    />
+                    <Text style={[styles.bottomPillText, { color: isPublished ? '#FF3B30' : '#FFF' }]}>
+                      {isPublished ? t('promptDetail.unpublishCommunity') : t('promptDetail.publishCommunity')}
+                    </Text>
+                  </>
+                )}
+              </SpringPress>
+
+              <SpringPress
+                onPress={ownerActionLoading ? undefined : handleUpdate}
+                disabled={ownerActionLoading}
+                style={[styles.bottomPill, { borderWidth: 1, borderColor: theme.border }]}
+              >
+                <Ionicons name="create-outline" size={13} color={theme.text} />
+                <Text style={[styles.bottomPillText, { color: theme.text }]}>
+                  {t('promptDetail.updatePrompt')}
+                </Text>
+              </SpringPress>
+            </BottomActionRow>
+          ) : (
+            <BottomActionRow>
+              <SpringPress
+                onPress={handleSavePrivately}
+                disabled={saving || checkingSaved}
+                style={[
+                  styles.bottomPill,
+                  savedPromptId
+                    ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#FF3B30' }
+                    : { backgroundColor: theme.primary },
+                ]}
+              >
+                {saving || checkingSaved ? (
+                  <ActivityIndicator size="small" color={savedPromptId ? '#FF3B30' : '#FFF'} />
+                ) : (
+                  <>
+                    <Ionicons
+                      name={savedPromptId ? 'bookmark' : 'bookmark-outline'}
+                      size={13}
+                      color={savedPromptId ? '#FF3B30' : '#FFF'}
+                    />
+                    <Text
+                      style={[
+                        styles.bottomPillText,
+                        { color: savedPromptId ? '#FF3B30' : '#FFF' },
+                      ]}
+                    >
+                      {savedPromptId ? t('promptDetail.unsave') : t('promptDetail.savePrivately')}
+                    </Text>
+                  </>
+                )}
+              </SpringPress>
+            </BottomActionRow>
+          )}
+        </View>
       </Animated.ScrollView>
-
-      {/* ── Fixed bottom action bar ── */}
-      <View
-        style={[
-          styles.bottomBar,
-          {
-            backgroundColor: theme.background,
-            borderTopColor: theme.border,
-            paddingBottom: insets.bottom > 0 ? insets.bottom + 4 : 10,
-          },
-        ]}
-      >
-        {isOwner ? (
-          <BottomActionRow>
-            <SpringPress
-              onPress={ownerActionLoading ? undefined : (isPublished ? handleUnpublish : handleRepublish)}
-              disabled={ownerActionLoading}
-              style={[
-                styles.bottomPill,
-                {
-                  backgroundColor: isPublished ? 'transparent' : theme.primary,
-                  borderWidth: 1,
-                  borderColor: isPublished ? '#FF3B30' : theme.primary,
-                },
-              ]}
-            >
-              {ownerActionLoading ? (
-                <ActivityIndicator size="small" color={isPublished ? '#FF3B30' : '#FFF'} />
-              ) : (
-                <>
-                  <Ionicons
-                    name={isPublished ? 'eye-off-outline' : 'earth-outline'}
-                    size={13}
-                    color={isPublished ? '#FF3B30' : '#FFF'}
-                  />
-                  <Text style={[styles.bottomPillText, { color: isPublished ? '#FF3B30' : '#FFF' }]}>
-                    {isPublished ? t('promptDetail.unpublishCommunity') : t('promptDetail.publishCommunity')}
-                  </Text>
-                </>
-              )}
-            </SpringPress>
-
-            <SpringPress
-              onPress={ownerActionLoading ? undefined : handleUpdate}
-              disabled={ownerActionLoading}
-              style={[styles.bottomPill, { borderWidth: 1, borderColor: theme.border }]}
-            >
-              <Ionicons name="create-outline" size={13} color={theme.text} />
-              <Text style={[styles.bottomPillText, { color: theme.text }]}>
-                {t('promptDetail.updatePrompt')}
-              </Text>
-            </SpringPress>
-          </BottomActionRow>
-        ) : (
-          <BottomActionRow>
-            <SpringPress
-              onPress={handleSavePrivately}
-              disabled={saving || checkingSaved}
-              style={[
-                styles.bottomPill,
-                savedPromptId
-                  ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#FF3B30' }
-                  : { backgroundColor: theme.primary },
-              ]}
-            >
-              {saving || checkingSaved ? (
-                <ActivityIndicator size="small" color={savedPromptId ? '#FF3B30' : '#FFF'} />
-              ) : (
-                <>
-                  <Ionicons
-                    name={savedPromptId ? 'bookmark' : 'bookmark-outline'}
-                    size={13}
-                    color={savedPromptId ? '#FF3B30' : '#FFF'}
-                  />
-                  <Text
-                    style={[
-                      styles.bottomPillText,
-                      { color: savedPromptId ? '#FF3B30' : '#FFF' },
-                    ]}
-                  >
-                    {savedPromptId ? t('promptDetail.unsave') : t('promptDetail.savePrivately')}
-                  </Text>
-                </>
-              )}
-            </SpringPress>
-          </BottomActionRow>
-        )}
-      </View>
 
       {/* ── Report Modal ── */}
       <Modal
@@ -1275,13 +1270,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   // Bottom action bar
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 20,
-    paddingTop: 10,
+  inlineActionWrapper: {
+    marginTop: 24,
+    paddingTop: 18,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   bottomRow: {
