@@ -21,11 +21,11 @@ import { Animated } from 'react-native';
 
 // Screen imports (ensure these paths exist in the project)
 import OnboardingScreen from './src/screens/OnboardingScreen';
-import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
-import LibraryScreen from './src/screens/library/LibraryScreen';
-import CreateScreen from './src/screens/create/CreateScreen';
-import DiscoverScreen from './src/screens/discover/DiscoverScreen';
-import ProfileScreen from './src/screens/profile/ProfileScreen';
+// import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
+// import LibraryScreen from './src/screens/library/LibraryScreen';
+// import CreateScreen from './src/screens/create/CreateScreen';
+// import DiscoverScreen from './src/screens/discover/DiscoverScreen';
+// import ProfileScreen from './src/screens/profile/ProfileScreen';
 import ReleaseNotesScreen from './src/screens/profile/ReleaseNotesScreen';
 import HistoryScreen from './src/screens/HistoryScreen';
 import PromptDetailScreen from './src/screens/PromptDetailScreen';
@@ -36,6 +36,7 @@ import FeedStack from './src/navigation/FeedStack';
 import CreateStack from './src/navigation/CreateStack';
 import DiscoverStack from './src/navigation/DiscoverStack';
 import LibraryStack from './src/navigation/LibraryStack';
+import ProfileStack from './src/navigation/ProfileStack';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -140,7 +141,7 @@ function MainTabNavigator() {
       <Tab.Screen name="Library" component={LibraryStack} />
       <Tab.Screen name="Create" component={CreateStack} />
       <Tab.Screen name="Discover" component={DiscoverStack} />
-      <Tab.Screen name="Profile" component={ProfileScreen} />
+      <Tab.Screen name="Profile" component={ProfileStack} />
     </Tab.Navigator>
   );
 }

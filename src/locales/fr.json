@@ -8,6 +8,7 @@
     "done": "Terminé",
     "copy": "Copier",
     "share": "Partager",
+    "retry": "Réessayer",
     "error": "Erreur",
     "success": "Succès",
     "notice": "Information",
@@ -249,6 +250,7 @@
     "xpProgress": "{{count}} / 5 prompts pour monter",
     "tabs": {
       "profile": "Profil",
+      "history": "Historique",
       "security": "Compte & sécurité",
       "notifications": "Notifications",
       "preferences": "Préférences",
@@ -327,7 +329,29 @@
       "dataExport": "Export des données",
       "dataExportMessage": "Votre export {{format}} a été généré. Il inclut vos {{prompts}} prompts créés et {{history}} copies historiques.",
       "dataExportError": "Impossible de récupérer vos données pour l'export.",
-      "logoutMessage": "Voulez-vous vraiment vous déconnecter ?"
+      "logoutMessage": "Voulez-vous vraiment vous déconnecter ?",
+      "loadError": "Impossible de charger le profil. Veuillez réessayer.",
+      "nameTooLong": "Le nom est trop long.",
+      "usernameLength": "Le nom d'utilisateur doit contenir entre 3 et 30 caractères.",
+      "usernameInvalid": "Le nom d'utilisateur ne peut contenir que des lettres, chiffres, points, tirets et underscores.",
+      "logoutAllMessage": "Cela va révoquer toutes vos sessions actives, y compris celle-ci. Voulez-vous continuer ?"
+    },
+    "completion": "Profil complété",
+    "sessions": "Sessions actives",
+    "sessionsDesc": "Déconnectez tous les appareils connectés à votre compte, y compris cet appareil.",
+    "logoutAllDevices": "Déconnecter tous les appareils",
+    "library": {
+    "prompts": "Prompts",
+    "contexts": "Contextes",
+    "noPrompts": "Aucun prompt créé pour le moment.",
+    "noContexts": "Aucun contexte créé pour le moment.",
+    "published": "Publié"
+    },
+    "notifications": {
+    "comments": { "label": "Commentaires communauté", "desc": "Quand un utilisateur commente vos prompts partagés" },
+    "followers": { "label": "Nouveaux abonnés", "desc": "Quand un autre créateur suit votre profil" },
+    "ratings": { "label": "Notes & étoiles", "desc": "Quand une note est donnée à vos créations" },
+    "copies": { "label": "Copies de prompt", "desc": "Quand vos prompts sont enregistrés dans une autre bibliothèque" }
     }
   },
   "promptDetail": {

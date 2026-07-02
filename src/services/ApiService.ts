@@ -482,7 +482,17 @@ class ApiService {
     return response.data;
   }
 
-  async getCreatedPrompts(folderId?: string): Promise<string[]> {
+  // async getCreatedPrompts(folderId?: string): Promise<string[]> {
+  //   const response = await this.api.get('/library/created', {
+  //     params: folderId !== undefined ? { folder_id: folderId } : undefined
+  //   });
+  //   return response.data;
+  // }
+  /**
+   * GET /library/created
+   * Renvoie les prompts créés (authored) par l'utilisateur, avec toutes leurs métadonnées.
+   */
+  async getCreatedPrompts(folderId?: string): Promise<CreatorPromptItem[]> {
     const response = await this.api.get('/library/created', {
       params: folderId !== undefined ? { folder_id: folderId } : undefined
     });

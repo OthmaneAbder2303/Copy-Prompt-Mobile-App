@@ -8,6 +8,7 @@
     "done": "Done",
     "copy": "Copy",
     "share": "Share",
+    "retry": "Retry",
     "error": "Error",
     "success": "Success",
     "notice": "Notice",
@@ -249,6 +250,7 @@
     "xpProgress": "{{count}} / 5 prompts to level up",
     "tabs": {
       "profile": "Profile",
+      "history": "History",
       "security": "Account & Security",
       "notifications": "Notifications",
       "preferences": "Preferences",
@@ -327,7 +329,29 @@
       "dataExport": "Data Export",
       "dataExportMessage": "Your {{format}} export has been generated. It includes your {{prompts}} created prompts and {{history}} historical copies.",
       "dataExportError": "Unable to retrieve your data for export.",
-      "logoutMessage": "Are you sure you want to sign out?"
+      "logoutMessage": "Are you sure you want to sign out?",
+      "loadError": "Could not load profile. Please try again.",
+      "nameTooLong": "Name is too long.",
+      "usernameLength": "Username must be between 3 and 30 characters.",
+      "usernameInvalid": "Username can only contain letters, numbers, dots, underscores and hyphens.",
+      "logoutAllMessage": "This will revoke all your active sessions, including this one. Do you want to continue?"
+    },
+    "completion": "Profile completion",
+    "sessions": "Active sessions",
+    "sessionsDesc": "Sign out of all devices connected to your account, including this one.",
+    "logoutAllDevices": "Sign out of all devices",
+    "library": {
+    "prompts": "Prompts",
+    "contexts": "Contexts",
+    "noPrompts": "No prompts created yet.",
+    "noContexts": "No contexts created yet.",
+    "published": "Published"
+    },
+    "notifications": {
+    "comments": { "label": "Community comments", "desc": "When a user comments your shared prompts" },
+    "followers": { "label": "New followers", "desc": "When another creator follows your profile" },
+    "ratings": { "label": "Ratings & stars", "desc": "When a rating is given to your creations" },
+    "copies": { "label": "Prompt copies", "desc": "When your prompts are saved to another library" }
     }
   },
   "promptDetail": {

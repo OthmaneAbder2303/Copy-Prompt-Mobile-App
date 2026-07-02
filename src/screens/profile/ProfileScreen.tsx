@@ -19,12 +19,33 @@ import { usePremium } from '../../context/PremiumContext';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ApiService from '../../services/ApiService'; 
-import { User, Persona } from '../../types';
+import {
+  User,
+  NotificationPreferences,
+  ProfileSettingsResponse,
+  UpdateProfilePayload,
+  CreatorPromptItem,
+  Persona,
+  ExplorePrompt,
+} from '../../types';
 import { useTranslation } from 'react-i18next';
 import { SupportedLanguage, useLanguage } from '../../context/LanguageContext';
 import '../../../global.css';
 
-type SettingsTab = 'profile' | 'security' | 'notifications' | 'preferences' | 'data' | 'plan';
+type SettingsTab = 'profile' | 'history' | 'security' | 'notifications' | 'preferences' | 'data' | 'plan';
+
+// ── Validation constants aligned with backend (PATCH /users/me/profile) ───
+const LIMITS = {
+  name: 255,
+  username: 30,
+  location: 255,
+  website: 255,
+  jobTitle: 100,
+  sector: 100,
+  bio: 500,
+  companyDescription: 1000,
+};
+const USERNAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 // ─── Animated counter hook ────────────────────────────────────────────────────
 function useAnimatedCounter(target: number, duration = 800) {
@@ -137,7 +158,6 @@ function SpinningAvatar({ initials, primary }: { initials: string; primary: stri
 
   return (
     <View style={{ width: 64, height: 64, alignItems: 'center', justifyContent: 'center' }}>
-      {/* Spinning ring */}
       <Animated.View
         style={{
           position: 'absolute',
@@ -151,7 +171,6 @@ function SpinningAvatar({ initials, primary }: { initials: string; primary: stri
           transform: [{ rotate }],
         }}
       />
-      {/* Inner circle */}
       <View
         style={{
           width: 54,
@@ -168,7 +187,7 @@ function SpinningAvatar({ initials, primary }: { initials: string; primary: stri
   );
 }
 
-// ─── Animated XP bar ─────────────────────────────────────────────────────────
+// ─── Animated XP / progress bar ──────────────────────────────────────────────
 function XPBar({ pct, theme, isDarkMode }: { pct: number; theme: any; isDarkMode: boolean }) {
   const width = useRef(new Animated.Value(0)).current;
 
@@ -228,9 +247,10 @@ function StatCard({
   );
 }
 
-// ─── Animated tab indicator ───────────────────────────────────────────────────
+// ─── Tabs definition ──────────────────────────────────────────────────────────
 const TABS: { id: SettingsTab; labelKey: string }[] = [
   { id: 'profile', labelKey: 'profile.tabs.profile' },
+  { id: 'history', labelKey: 'profile.tabs.history' },
   { id: 'security', labelKey: 'profile.tabs.security' },
   { id: 'notifications', labelKey: 'profile.tabs.notifications' },
   { id: 'preferences', labelKey: 'profile.tabs.preferences' },
@@ -248,6 +268,7 @@ function SaveButton({
   onPress: () => Promise<void>;
   theme: any;
 }) {
+  const { t } = useTranslation();
   const [saved, setSaved] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
   const pulse = useRef(new Animated.Value(1)).current;
@@ -282,9 +303,38 @@ function SaveButton({
         }}
       >
         <Text style={{ color: '#fff', fontWeight: '700', fontSize: 15 }}>
-          {saved ? '✓ Saved' : label}
+          {saved ? `✓ ${t('common.saved')}` : label}
         </Text>
       </Animated.View>
+    </TouchableOpacity>
+  );
+}
+
+// ─── Danger button (destructive action, e.g. revoke all sessions) ───────────
+function DangerButton({
+  label,
+  onPress,
+  outline = true,
+}: {
+  label: string;
+  onPress: () => void;
+  outline?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={{
+        height: 44,
+        borderRadius: 10,
+        marginTop: 12,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: outline ? 1 : 0,
+        borderColor: '#FF3B30',
+        backgroundColor: outline ? 'transparent' : '#FF3B30',
+      }}
+    >
+      <Text style={{ fontWeight: '700', color: outline ? '#FF3B30' : '#fff' }}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -310,6 +360,16 @@ function TabPane({ children }: { children: React.ReactNode }) {
   );
 }
 
+const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
+  email_enabled: true,
+  in_app_enabled: true,
+  notify_comments: true,
+  notify_followers: true,
+  notify_ratings: true,
+  notify_copies: true,
+  notify_weekly_digest: false,
+};
+
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function ProfileScreen({ navigation }: { navigation: any }) {
   const { logout } = useAuth();
@@ -322,36 +382,34 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
 
+  // GET /user → identité + stats/plan/rôle (affichés dans le header)
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [promptsCount, setPromptsCount] = useState(0);
   const [historyCount, setHistoryCount] = useState(0);
+  const [contextsCount, setContextsCount] = useState(0);
+
+  // GET /users/me/profile → tout ce qui concerne les settings détaillés du compte
+  const [profileSettings, setProfileSettings] = useState<ProfileSettingsResponse | null>(null);
+
+  // ── Historique : prompts créés (GET /library/created) + contexts créés (GET /contexts) ──
+  const [createdPrompts, setCreatedPrompts] = useState<CreatorPromptItem[]>([]);
+  const [createdContexts, setCreatedContexts] = useState<Persona[]>([]);
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const [librarySubTab, setLibrarySubTab] = useState<'prompts' | 'contexts'>('prompts');
 
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [location, setLocation] = useState('');
   const [website, setWebsite] = useState('');
   const [bio, setBio] = useState('');
-  
-  const [userPersona, setUserPersona] = useState<Persona | null>(null);
+
   const [jobTitle, setJobTitle] = useState('');
   const [sector, setSector] = useState('');
   const [companyDescription, setCompanyDescription] = useState('');
 
-  const [selectedTools, setSelectedTools] = useState<string[]>([]);
-  const [selectedUseCases, setSelectedUseCases] = useState<string[]>([]);
-
-  const aiToolsList = [
-    'ChatGPT', 'Claude', 'Copilot', 'DALL-E', 'DeepSeek', 'ElevenLabs', 
-    'Gemini', 'Grok', 'LLaMA', 'Midjourney', 'Mistral', 'Perplexity', 
-    'Runway', 'Sora', 'Stable Diffusion'
-  ];
-
-  const useCasesList = [
-    'Code & Development', 'Content Creation', 'Customer Support', 'Data & Analytics',
-    'Design & Creativity', 'Education & Training', 'Finance & Accounting', 'HR & Recruiting',
-    'Legal & Compliance', 'Marketing & Copywriting', 'Personal Productivity', 
-    'Project Management', 'Research & Analysis', 'Sales & CRM', 'Strategy & Business'
-  ];
+  // IDs sélectionnés parmi les listes renvoyées par /users/me/profile
+  const [selectedTools, setSelectedTools] = useState<number[]>([]);
+  const [selectedUseCases, setSelectedUseCases] = useState<number[]>([]);
 
   const [newEmail, setNewEmail] = useState('');
   const [confirmEmailPassword, setConfirmEmailPassword] = useState('');
@@ -359,8 +417,8 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const [notifChannels, setNotifChannels] = useState({ email: true, inApp: true });
-  const [notifTypes, setNotifTypes] = useState({ comments: true, followers: true, ratings: true, copies: true, digest: false });
+  // Préférences de notification — reflètent directement la forme attendue par le backend
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIF_PREFS);
 
   const [profileLanguage, setProfileLanguage] = useState<SupportedLanguage>(language);
 
@@ -368,7 +426,11 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   const headerAnim = useFadeSlide(0);
   const cardAnim = useFadeSlide(80);
 
-  useEffect(() => { loadBackendData(); }, []);
+  useEffect(() => {
+    loadBackendData();
+    loadProfileSettings();
+    loadCounts();
+  }, []);
 
   const [error, setError] = useState<string | null>(null);
 
@@ -377,6 +439,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     else setProfileLanguage(language);
   }, [language, currentUser]);
 
+  // ── GET /user : identité de base + statistiques/plan pour le header ──────────
   const loadBackendData = async () => {
     try {
       setLoading(true);
@@ -385,25 +448,13 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       // getUserProfile now throws on 401 (no silent fallback), so a stale/expired
       // session will be caught below and the user is redirected to login.
       const profile = await ApiService.getUserProfile();
-        if (!profile || !profile.id) {
+      if (!profile || !profile.id) {
         throw new Error("Profil incomplet");
       }
       setCurrentUser(profile);
 
-      setFullName(profile.name || '');
-      setUsername(profile.username ? `@${profile.username.replace('@', '')}` : '');
-      setBio(profile.bio || '');
-      setLocation(profile.location || '');
-      setWebsite(profile.website || '');
-
-      setJobTitle(profile.job_title || '');
-      setSector(profile.sector || '');
-      setCompanyDescription(profile.company_description || '');
-
-      setProfileLanguage(
-        (profile.locale === 'en' || profile.locale === 'fr') ? profile.locale : language
-      );
-      setNotifTypes(prev => ({ ...prev, digest: profile.weekly_digest ?? false }));
+      setFullName(prev => prev || profile.name || '');
+      setUsername(prev => prev || (profile.username ? `@${profile.username.replace('@', '')}` : ''));
 
     } catch (err: any) {
       // 401 → tokens already cleared by ApiService response interceptor.
@@ -414,14 +465,70 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
         await logout();
       } else {
         console.error('Error loading profile data:', err);
-        Alert.alert(t('common.error'), t('profile.alerts.loadError', { defaultValue: 'Could not load profile. Please try again.' }));
+        const msg = t('profile.alerts.loadError');
+        setError(msg);
+        Alert.alert(t('common.error'), msg);
       }
     } finally {
       setLoading(false);
     }
   };
 
-  // Renforce le bloc de rendu principal
+  // ── GET /users/me/profile : formulaire complet + préférences + outils/cas d'usage ──
+  const loadProfileSettings = async () => {
+    try {
+      const settings = await ApiService.getProfileSettings();
+      setProfileSettings(settings);
+
+      setFullName(settings.user.name || '');
+      setUsername(settings.user.username ? `@${settings.user.username.replace('@', '')}` : '');
+      setBio(settings.user.bio || '');
+      setLocation(settings.user.location || '');
+      setWebsite(settings.user.website || '');
+      setJobTitle(settings.user.job_title || '');
+      setSector(settings.user.sector || '');
+      setCompanyDescription(settings.user.company_description || '');
+
+      setSelectedTools(settings.userGenaiToolIds || []);
+      setSelectedUseCases(settings.userUseCaseIds || []);
+      setNotifPrefs(settings.notificationPreferences || DEFAULT_NOTIF_PREFS);
+
+      if (settings.locale === 'en' || settings.locale === 'fr') {
+        setProfileLanguage(settings.locale as SupportedLanguage);
+      }
+    } catch (err) {
+      console.error('Error loading profile settings:', err);
+    }
+  };
+
+  // ── GET /library/created + GET /prompts/history + GET /contexts : compteurs + historique ──
+  // Ces appels renvoient des collections ; on garde à la fois leur taille (pour les compteurs
+  // du header) et leur contenu complet (pour l'onglet Historique).
+  const loadCounts = async () => {
+    try {
+      setLoadingLibrary(true);
+      const [created, history, contexts] = await Promise.all([
+        ApiService.getCreatedPrompts().catch(() => []),
+        ApiService.getPromptHistory(1, 1).catch(() => null),
+        ApiService.getUserPersonas().catch(() => []),
+      ]);
+
+      const createdList = Array.isArray(created) ? created : [];
+      setCreatedPrompts(createdList);
+      setPromptsCount(createdList.length);
+
+      setHistoryCount(history?.total ?? 0);
+
+      const contextsList = Array.isArray(contexts) ? contexts : [];
+      setCreatedContexts(contextsList);
+      setContextsCount(contextsList.length);
+    } catch (err) {
+      console.error('Error loading counts:', err);
+    } finally {
+      setLoadingLibrary(false);
+    }
+  };
+
   if (loading && !currentUser) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.background }}>
@@ -430,10 +537,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     );
   }
 
-  if (error) {
+  if (error && !currentUser) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.background }}>
-        <Text style={{ color: theme.text, marginBottom: 10 }}>{error}</Text>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.background, paddingHorizontal: 24 }}>
+        <Text style={{ color: theme.text, marginBottom: 10, textAlign: 'center' }}>{error}</Text>
         <TouchableOpacity onPress={loadBackendData} style={{ padding: 10, backgroundColor: theme.primary, borderRadius: 8 }}>
           <Text style={{ color: '#fff' }}>{t('common.retry')}</Text>
         </TouchableOpacity>
@@ -444,27 +551,11 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   // Si currentUser est null, on ne rend rien ou un placeholder, mais pas un écran vide cassé
   if (!currentUser) return null;
 
-  const toggleTool = (tool: string) =>
-    setSelectedTools(prev => prev.includes(tool) ? prev.filter(t => t !== tool) : [...prev, tool]);
+  const toggleTool = (id: number) =>
+    setSelectedTools(prev => prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]);
 
-  const toggleUseCase = (useCase: string) =>
-    setSelectedUseCases(prev => prev.includes(useCase) ? prev.filter(u => u !== useCase) : [...prev, useCase]);
-
-  // ── Construit le tableau `notificationPreferences` attendu par PATCH /users/me/settings ──
-  const buildNotificationPreferences = (
-    channels: typeof notifChannels,
-    types: typeof notifTypes
-  ): string[] => {
-    const prefs: string[] = [];
-    if (channels.email) prefs.push('email_enabled');
-    if (channels.inApp) prefs.push('in_app_enabled');
-    if (types.comments) prefs.push('notify_comments');
-    if (types.followers) prefs.push('notify_followers');
-    if (types.ratings) prefs.push('notify_ratings');
-    if (types.copies) prefs.push('notify_copies');
-    if (types.digest) prefs.push('notify_weekly_digest');
-    return prefs;
-  };
+  const toggleUseCase = (id: number) =>
+    setSelectedUseCases(prev => prev.includes(id) ? prev.filter(u => u !== id) : [...prev, id]);
 
   const handleLanguagePreferenceChange = async (next: SupportedLanguage) => {
     setProfileLanguage(next);
@@ -475,6 +566,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       await ApiService.updateUserLocalData(updated);
     }
     try {
+      // PATCH /users/me/settings — body: { locale }
       await ApiService.updateUserSettings({ locale: next });
     } catch (err) {
       console.error('Error syncing locale with backend:', err);
@@ -485,90 +577,134 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     if (isDarkMode === nextDark) return;
     toggleTheme();
     try {
+      // PATCH /users/me/settings — body: { theme: 'light' | 'dark' | 'system' }
       await ApiService.updateUserSettings({ theme: nextDark ? 'dark' : 'light' });
     } catch (err) {
       console.error('Error syncing theme with backend:', err);
     }
   };
 
-  const handleSaveProfileAndContext = async () => {
-    if (!fullName.trim()) return Alert.alert(t('common.error'), t('profile.alerts.requiredName'));
-    if (currentUser) {
-      const payload: User = {
-        ...currentUser,
-        name: fullName,
-        username: username.replace('@', ''),
-        bio,
-        location,
-        website,
-        locale: profileLanguage,
-        weekly_digest: notifTypes.digest,
-      };
-      await ApiService.updateUserLocalData(payload);
+  // ── Validation locale alignée sur PATCH /users/me/profile (multipart) ──────
+  // name: maxLength 255 | username: ^[A-Za-z0-9._-]+$, 3-30 | email: required, format email
+  const validateProfileForm = (): string | null => {
+    if (!fullName.trim()) return t('profile.alerts.requiredName');
+    if (fullName.length > LIMITS.name) return t('profile.alerts.nameTooLong');
+
+    const cleanUsername = username.replace('@', '').trim();
+    if (cleanUsername.length > 0) {
+      if (cleanUsername.length < 3 || cleanUsername.length > LIMITS.username) {
+        return t('profile.alerts.usernameLength');
+      }
+      if (!USERNAME_PATTERN.test(cleanUsername)) {
+        return t('profile.alerts.usernameInvalid');
+      }
     }
-    const desc = `Outils favoris: ${selectedTools.join(', ')} | Cas d'usages: ${selectedUseCases.join(', ')}`;
-    if (userPersona?.id) {
-      const updated = await ApiService.updatePersona(userPersona.id.toString(), {
-        title: jobTitle || 'Contexte Professionnel',
-        content: companyDescription || 'Aucune description',
-        category: sector || 'Général',
-        description: desc,
-      });
-      setUserPersona(updated);
-    } else {
-      const created = await ApiService.createPersona(
-        jobTitle || 'Contexte Professionnel',
-        companyDescription || 'Aucune description',
-        desc,
-        sector || 'Général'
-      );
-      setUserPersona(created);
+    if (!currentUser?.email) {
+      return t('profile.alerts.requiredEmail');
     }
-    await setLanguage(profileLanguage);
-    await ApiService.updateUserSettings({ locale: profileLanguage });
-    await loadBackendData();
+    return null;
   };
 
+  // ── PATCH /users/me/profile : sauvegarde des infos publiques + contexte pro + outils/cas d'usage ──
+  const handleSaveProfile = async () => {
+    const validationError = validateProfileForm();
+    if (validationError) return Alert.alert(t('common.error'), validationError);
+
+    try {
+      setLoading(true);
+      const payload: UpdateProfilePayload = {
+        name: fullName,
+        email: currentUser?.email || '',
+        username: username.replace('@', ''),
+        bio,
+        website,
+        location,
+        job_title: jobTitle,
+        sector,
+        company_description: companyDescription,
+        genai_tool_ids: selectedTools,
+        use_case_ids: selectedUseCases,
+      };
+      const res = await ApiService.updateProfile(payload);
+
+      const updatedLocal: User = {
+        ...currentUser,
+        name: res.user.name,
+        username: res.user.username || '',
+        bio: res.user.bio,
+        website: res.user.website,
+        location: res.user.location,
+        job_title: res.user.job_title,
+        sector: res.user.sector,
+        company_description: res.user.company_description,
+      };
+      setCurrentUser(updatedLocal);
+      await ApiService.updateUserLocalData(updatedLocal);
+
+      await setLanguage(profileLanguage);
+      await ApiService.updateUserSettings({ locale: profileLanguage });
+
+      await loadProfileSettings();
+    } catch (err: any) {
+      console.error('Error saving profile:', err);
+      const backendErrors = err?.response?.data?.errors;
+      const firstFieldError = backendErrors ? Object.values(backendErrors)[0] : null;
+      const message =
+        (Array.isArray(firstFieldError) ? firstFieldError[0] : null) ||
+        err?.response?.data?.message ||
+        t('profile.alerts.dataExportError');
+      Alert.alert(t('common.error'), message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── PATCH /users/me/settings : préférences de notifications ──────────────────
   const handleSaveNotifications = async () => {
     try {
       setLoading(true);
-      await ApiService.updateUserSettings({
-        notificationPreferences: buildNotificationPreferences(notifChannels, notifTypes),
-      });
+      const prefsArray: string[] = [];
+      if (notifPrefs.email_enabled) prefsArray.push('email_enabled');
+      if (notifPrefs.in_app_enabled) prefsArray.push('in_app_enabled');
+      if (notifPrefs.notify_comments) prefsArray.push('notify_comments');
+      if (notifPrefs.notify_followers) prefsArray.push('notify_followers');
+      if (notifPrefs.notify_ratings) prefsArray.push('notify_ratings');
+      if (notifPrefs.notify_copies) prefsArray.push('notify_copies');
+      if (notifPrefs.notify_weekly_digest) prefsArray.push('notify_weekly_digest');
+
+      await ApiService.updateUserSettings({ notificationPreferences: prefsArray });
+
       if (currentUser) {
-        const updated = { ...currentUser, weekly_digest: notifTypes.digest };
+        const updated = { ...currentUser, weekly_digest: notifPrefs.notify_weekly_digest };
         setCurrentUser(updated);
         await ApiService.updateUserLocalData(updated);
       }
     } catch (err) {
       console.error('Error saving notification preferences:', err);
-      Alert.alert(t('common.error'), t('profile.alerts.dataExportError', { defaultValue: 'Something went wrong. Please try again.' }));
+      Alert.alert(t('common.error'), t('profile.alerts.dataExportError'));
     } finally {
       setLoading(false);
     }
   };
 
+  // ── POST /users/me/email : demande réelle de changement d'adresse (avec vérification) ──
   const handleUpdateEmail = async () => {
     if (!newEmail.trim() || !confirmEmailPassword)
       return Alert.alert(t('common.error'), t('profile.alerts.requiredEmail'));
     try {
       setLoading(true);
-      await ApiService.sendContactMessage({
-        name: fullName,
-        email: currentUser?.email || newEmail,
-        subject: 'Demande de modification d\'adresse email de compte',
-        message: `L'utilisateur souhaite passer de l'adresse ${currentUser?.email} à : ${newEmail}.`,
-      });
-      Alert.alert(t('common.success'), t('profile.alerts.emailSubmitted', { email: newEmail }));
+      const res = await ApiService.requestEmailChange(newEmail, confirmEmailPassword);
+      Alert.alert(t('common.success'), res?.message || t('profile.alerts.emailSubmitted', { email: newEmail }));
       setNewEmail('');
       setConfirmEmailPassword('');
-    } catch {
-      Alert.alert(t('common.error'), t('profile.alerts.emailError'));
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.response?.data?.message || t('profile.alerts.emailError'));
     } finally {
       setLoading(false);
     }
   };
 
+  // ── PATCH /users/me/password : changement réel du mot de passe ───────────────
   const handleSavePassword = async () => {
     if (!currentPassword || !newPassword)
       return Alert.alert(t('common.error'), t('profile.alerts.passwordRequired'));
@@ -576,18 +712,13 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
       return Alert.alert(t('common.error'), t('profile.alerts.passwordMismatch'));
     try {
       setLoading(true);
-      await ApiService.sendContactMessage({
-        name: fullName,
-        email: currentUser?.email || '',
-        subject: 'Action de Sécurité : Changement de mot de passe',
-        message: `Demande pour l'ID : ${currentUser?.id}.`,
-      });
-      Alert.alert(t('common.success'), t('profile.alerts.passwordUpdated'));
+      const res = await ApiService.updatePassword(currentPassword, newPassword, confirmPassword);
+      Alert.alert(t('common.success'), res?.message || t('profile.alerts.passwordUpdated'));
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-    } catch {
-      Alert.alert(t('common.error'), t('profile.alerts.passwordError'));
+    } catch (err: any) {
+      Alert.alert(t('common.error'), err?.response?.data?.message || t('profile.alerts.passwordError'));
     } finally {
       setLoading(false);
     }
@@ -597,11 +728,13 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     try {
       setLoading(true);
       const all = await ApiService.getCreatedPrompts();
+      const count = Array.isArray(all) ? all.length : 0;
+      setPromptsCount(count);
       Alert.alert(
         t('profile.alerts.dataExport'),
         t('profile.alerts.dataExportMessage', {
           format,
-          prompts: all?.length || 0,
+          prompts: count,
           history: historyCount,
         })
       );
@@ -612,6 +745,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     }
   };
 
+  // ── POST /auth/logout (session courante) ──────────────────────────────────────
   const handleLogout = async () => {
     Alert.alert(t('profile.logout'), t('profile.alerts.logoutMessage'), [
       { text: t('common.cancel'), style: 'cancel' },
@@ -628,16 +762,90 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
     ]);
   };
 
-  if (loading && !currentUser) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: theme.background }}>
-        <ActivityIndicator size="large" color={theme.primary} />
-      </View>
+  // ── POST /auth/logout-all : révoque toutes les sessions/appareils ─────────────
+  const handleLogoutAllDevices = async () => {
+    Alert.alert(
+      t('profile.logoutAllDevices'),
+      t('profile.alerts.logoutAllMessage'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('profile.logoutAllDevices'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setLoading(true);
+              await ApiService.logoutAllDevices();
+            } catch (err) {
+              console.error('Error revoking all sessions:', err);
+            } finally {
+              setLoading(false);
+              await logout();
+            }
+          },
+        },
+      ]
     );
-  }
+  };
+
+  // ── Navigation vers PromptDetailScreen depuis l'onglet Historique ────────────
+  // PromptDetailScreen attend un ExplorePrompt où `author` est un objet.
+  // CreatorPromptItem n'a que `author: string | null`, donc on reconstruit l'objet
+  // author à partir de currentUser (puisqu'il s'agit toujours de nos propres prompts).
+  const handleOwnPromptPress = (item: CreatorPromptItem) => {
+    if (!currentUser) return;
+
+    const authorObject = {
+      id: currentUser.id,
+      name: currentUser.name,
+      username: currentUser.username,
+      avatar_url: currentUser.avatar_url,
+      plan: currentUser.plan,
+      total_prompts_created: currentUser.total_prompts_created,
+      bio: currentUser.bio,
+      exp: 0,
+      level: 1,
+      badge: 'Newbie',
+      is_following: false,
+      followers_count: 0,
+    };
+
+    const promptForDetail: ExplorePrompt = {
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      content: item.content,
+      category: item.category,
+      tags: item.tags,
+      language: item.language,
+      score: item.score,
+      is_public: item.is_public,
+      is_published: item.is_published,
+      author_id: item.author_id ?? currentUser.id,
+      folder_id: item.folder_id,
+      shared_prompt_id: item.shared_prompt_id,
+      author: authorObject,
+      copies_count: item.copies_count,
+      likes_count: item.likes_count,
+      comments_count: item.comments_count,
+      views: item.views,
+      average_rating: item.average_rating,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+    };
+
+    navigation.navigate('PromptDetail', { promptItem: promptForDetail });
+  };
+
+  // ── Navigation vers ContextDetailScreen depuis l'onglet Historique ───────────
+  // CreatedContexts est déjà typé Persona[] (forme exacte attendue par ContextDetailScreen).
+  const handleOwnContextPress = (item: Persona) => {
+    navigation.navigate('ContextDetail', { context: item });
+  };
 
   const xpPct = (promptsCount % 5) * 20;
   const initials = fullName ? fullName.substring(0, 2).toUpperCase() : 'U';
+  const completionPct = profileSettings?.profileCompletionReward?.percent ?? 0;
 
   return (
     <ScrollView
@@ -674,7 +882,9 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 {currentUser?.plan === 'FREE' ? t('profile.freeMember') : t('profile.proCreator')}
               </Text>
               {currentUser?.role === 'ADMIN' && (
-                <Text style={{ fontSize: 11, fontWeight: '700', marginLeft: 8, color: '#FF9500', backgroundColor: 'rgba(255,149,0,0.1)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>Admin</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', marginLeft: 8, color: '#FF9500', backgroundColor: 'rgba(255,149,0,0.1)', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                  {t('profile.adminBadge')}
+                </Text>
               )}
             </View>
             <Text style={{ fontSize: 13, marginTop: 4, color: theme.subtext }}>{username || `@${currentUser?.id}`}</Text>
@@ -701,6 +911,19 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
           </View>
           <XPBar pct={xpPct} theme={theme} isDarkMode={isDarkMode} />
         </View>
+
+        {/* Progression du profil (issue de GET /users/me/profile) */}
+        {profileSettings?.profileCompletionReward && !profileSettings.profileCompletionReward.is_complete && (
+          <View style={{ marginTop: 16 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: theme.text }}>
+                {t('profile.completion')}
+              </Text>
+              <Text style={{ fontSize: 13, color: theme.subtext }}>{completionPct}%</Text>
+            </View>
+            <XPBar pct={completionPct} theme={theme} isDarkMode={isDarkMode} />
+          </View>
+        )}
       </Animated.View>
 
       {/* ── Tabs ── */}
@@ -734,10 +957,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
 
             <View style={{ borderRadius: 12, padding: 16, backgroundColor: theme.card }}>
               {[
-                { label: t('profile.labels.fullname'), value: fullName, setter: setFullName, placeholder: '' },
-                { label: t('profile.labels.username'), value: username, setter: setUsername, placeholder: t('profile.placeholders.username') },
-                { label: t('profile.labels.location'), value: location, setter: setLocation, placeholder: t('profile.placeholders.location') },
-                { label: t('profile.labels.website'), value: website, setter: setWebsite, placeholder: t('profile.placeholders.website') },
+                { label: t('profile.labels.fullname'), value: fullName, setter: setFullName, placeholder: '', maxLength: LIMITS.name },
+                { label: t('profile.labels.username'), value: username, setter: setUsername, placeholder: t('profile.placeholders.username'), maxLength: LIMITS.username + 1 /* +1 for leading @ */ },
+                { label: t('profile.labels.location'), value: location, setter: setLocation, placeholder: t('profile.placeholders.location'), maxLength: LIMITS.location },
+                { label: t('profile.labels.website'), value: website, setter: setWebsite, placeholder: t('profile.placeholders.website'), maxLength: LIMITS.website },
               ].map((field, i) => (
                 <View key={i} style={i > 0 ? { marginTop: 14 } : {}}>
                   <Text style={{ fontWeight: '600', marginBottom: 6, color: theme.text }}>{field.label}</Text>
@@ -748,6 +971,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                     placeholder={field.placeholder}
                     placeholderTextColor={theme.subtext}
                     autoCapitalize="none"
+                    maxLength={field.maxLength}
                   />
                 </View>
               ))}
@@ -755,7 +979,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 <Text style={{ fontWeight: '600', marginBottom: 6, color: theme.text }}>{t('profile.labels.bio')}</Text>
                 <TextInput
                   style={{ paddingHorizontal: 12, paddingTop: 10, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text, height: 100, textAlignVertical: 'top' }}
-                  value={bio} onChangeText={setBio} multiline numberOfLines={4} maxLength={500}
+                  value={bio} onChangeText={setBio} multiline numberOfLines={4} maxLength={LIMITS.bio}
                   placeholderTextColor={theme.subtext}
                 />
               </View>
@@ -764,14 +988,15 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             <Text style={{ fontSize: 15, fontWeight: '700', marginTop: 20, marginBottom: 12, color: theme.text }}>{t('profile.professionalContext')}</Text>
             <View style={{ borderRadius: 12, padding: 16, backgroundColor: theme.card }}>
               {[
-                { label: t('profile.labels.jobTitle'), value: jobTitle, setter: setJobTitle, placeholder: t('profile.placeholders.jobTitle') },
-                { label: t('profile.labels.industry'), value: sector, setter: setSector, placeholder: t('profile.placeholders.industry') },
+                { label: t('profile.labels.jobTitle'), value: jobTitle, setter: setJobTitle, placeholder: t('profile.placeholders.jobTitle'), maxLength: LIMITS.jobTitle },
+                { label: t('profile.labels.industry'), value: sector, setter: setSector, placeholder: t('profile.placeholders.industry'), maxLength: LIMITS.sector },
               ].map((field, i) => (
                 <View key={i} style={i > 0 ? { marginTop: 14 } : {}}>
                   <Text style={{ fontWeight: '600', marginBottom: 6, color: theme.text }}>{field.label}</Text>
                   <TextInput
                     style={{ height: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text }}
                     value={field.value} onChangeText={field.setter} placeholder={field.placeholder} placeholderTextColor={theme.subtext}
+                    maxLength={field.maxLength}
                   />
                 </View>
               ))}
@@ -779,7 +1004,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 <Text style={{ fontWeight: '600', marginBottom: 6, color: theme.text }}>{t('profile.labels.company')}</Text>
                 <TextInput
                   style={{ paddingHorizontal: 12, paddingTop: 10, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text, height: 100, textAlignVertical: 'top' }}
-                  value={companyDescription} onChangeText={setCompanyDescription} multiline numberOfLines={4} maxLength={1000}
+                  value={companyDescription} onChangeText={setCompanyDescription} multiline numberOfLines={4} maxLength={LIMITS.companyDescription}
                   placeholder={t('profile.placeholders.company')} placeholderTextColor={theme.subtext}
                 />
               </View>
@@ -787,19 +1012,176 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
 
             <Text style={{ fontSize: 15, fontWeight: '700', marginTop: 20, marginBottom: 12, color: theme.text }}>{t('profile.favoriteTools')}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-              {aiToolsList.map(tool => (
-                <BounceTag key={tool} label={tool} selected={selectedTools.includes(tool)} onPress={() => toggleTool(tool)} theme={theme} />
+              {(profileSettings?.genaiTools || []).map(tool => (
+                <BounceTag
+                  key={tool.id}
+                  label={tool.name}
+                  selected={selectedTools.includes(tool.id)}
+                  onPress={() => toggleTool(tool.id)}
+                  theme={theme}
+                />
               ))}
             </View>
 
             <Text style={{ fontSize: 15, fontWeight: '700', marginTop: 12, marginBottom: 12, color: theme.text }}>{t('profile.primaryUseCases')}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-              {useCasesList.map(uc => (
-                <BounceTag key={uc} label={uc} selected={selectedUseCases.includes(uc)} onPress={() => toggleUseCase(uc)} theme={theme} />
+              {(profileSettings?.useCases || []).map(uc => (
+                <BounceTag
+                  key={uc.id}
+                  label={uc.name}
+                  selected={selectedUseCases.includes(uc.id)}
+                  onPress={() => toggleUseCase(uc.id)}
+                  theme={theme}
+                />
               ))}
             </View>
 
-            <SaveButton label={t('profile.saveProfile')} onPress={handleSaveProfileAndContext} theme={theme} />
+            <SaveButton label={t('profile.saveProfile')} onPress={handleSaveProfile} theme={theme} />
+          </View>
+        </TabPane>
+      )}
+
+      {activeTab === 'history' && (
+        <TabPane key="history">
+          <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
+            <Text style={{ fontSize: 15, fontWeight: '700', marginBottom: 12, color: theme.text }}>
+              {t('profile.tabs.history')}
+            </Text>
+
+            {/* Sub-tabs Prompts / Contexts */}
+            <View style={{ flexDirection: 'row', borderRadius: 10, padding: 4, marginBottom: 16, backgroundColor: theme.card }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  height: 38,
+                  borderRadius: 8,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  backgroundColor: librarySubTab === 'prompts' ? theme.primary : 'transparent',
+                }}
+                onPress={() => setLibrarySubTab('prompts')}
+              >
+                <Text style={{ fontWeight: '600', fontSize: 13, color: librarySubTab === 'prompts' ? '#fff' : theme.text }}>
+                  {t('profile.library.prompts')} ({createdPrompts.length})
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  height: 38,
+                  borderRadius: 8,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  backgroundColor: librarySubTab === 'contexts' ? theme.primary : 'transparent',
+                }}
+                onPress={() => setLibrarySubTab('contexts')}
+              >
+                <Text style={{ fontWeight: '600', fontSize: 13, color: librarySubTab === 'contexts' ? '#fff' : theme.text }}>
+                  {t('profile.library.contexts')} ({createdContexts.length})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {loadingLibrary ? (
+              <ActivityIndicator color={theme.primary} style={{ marginTop: 20 }} />
+            ) : librarySubTab === 'prompts' ? (
+              createdPrompts.length === 0 ? (
+                <Text style={{ color: theme.subtext, textAlign: 'center', marginTop: 20, fontSize: 13 }}>
+                  {t('profile.library.noPrompts')}
+                </Text>
+              ) : (
+                createdPrompts.map(item => (
+                  <TouchableOpacity
+                    key={item.id}
+                    onPress={() => handleOwnPromptPress(item)}
+                    activeOpacity={0.7}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      backgroundColor: theme.card,
+                      borderRadius: 14,
+                      padding: 14,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                      <Text style={{ flex: 1, fontSize: 15, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      {item.is_published && (
+                        <View style={{ backgroundColor: theme.primary + '18', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 8 }}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: theme.primary }}>
+                            {t('profile.library.published')}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                    {!!item.description && (
+                      <Text style={{ fontSize: 13, marginTop: 4, color: theme.subtext }} numberOfLines={2}>
+                        {item.description}
+                      </Text>
+                    )}
+                    <View style={{ flexDirection: 'row', gap: 14, marginTop: 10 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="heart-outline" size={13} color={theme.subtext} />
+                        <Text style={{ fontSize: 12, color: theme.subtext }}>{item.likes_count}</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="copy-outline" size={13} color={theme.subtext} />
+                        <Text style={{ fontSize: 12, color: theme.subtext }}>{item.copies_count}</Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Ionicons name="chatbubble-outline" size={13} color={theme.subtext} />
+                        <Text style={{ fontSize: 12, color: theme.subtext }}>{item.comments_count}</Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                ))
+              )
+            ) : createdContexts.length === 0 ? (
+              <Text style={{ color: theme.subtext, textAlign: 'center', marginTop: 20, fontSize: 13 }}>
+                {t('profile.library.noContexts')}
+              </Text>
+            ) : (
+              createdContexts.map(item => (
+                <TouchableOpacity
+                  key={item.id}
+                  onPress={() => handleOwnContextPress(item)}
+                  activeOpacity={0.7}
+                  style={{
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.card,
+                    borderRadius: 14,
+                    padding: 14,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text style={{ fontSize: 15, fontWeight: '700', color: theme.text }} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  {!!item.description && (
+                    <Text style={{ fontSize: 13, marginTop: 4, color: theme.subtext }} numberOfLines={2}>
+                      {item.description}
+                    </Text>
+                  )}
+                  {!!item.category && (
+                    <View
+                      style={{
+                        alignSelf: 'flex-start',
+                        backgroundColor: theme.primary + '15',
+                        borderRadius: 12,
+                        paddingHorizontal: 10,
+                        paddingVertical: 3,
+                        marginTop: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>{item.category}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              ))
+            )}
           </View>
         </TabPane>
       )}
@@ -811,7 +1193,11 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             <View style={{ borderRadius: 12, padding: 16, marginBottom: 16, backgroundColor: theme.card }}>
               <Text style={{ fontSize: 13, marginBottom: 8, color: theme.subtext }}>{t('profile.currentAddress', { email: currentUser?.email })}</Text>
               <Text style={{ fontWeight: '600', marginBottom: 6, color: theme.text }}>{t('profile.newEmail')}</Text>
-              <TextInput style={{ height: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text }} value={newEmail} onChangeText={setNewEmail} keyboardType="email-address" autoCapitalize="none" placeholderTextColor={theme.subtext} />
+              <TextInput
+                style={{ height: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text }}
+                value={newEmail} onChangeText={setNewEmail} keyboardType="email-address" autoCapitalize="none" placeholderTextColor={theme.subtext}
+                maxLength={255}
+              />
               <Text style={{ fontWeight: '600', marginTop: 14, marginBottom: 6, color: theme.text }}>{t('profile.confirmPassword')}</Text>
               <TextInput style={{ height: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: theme.border, color: theme.text }} secureTextEntry value={confirmEmailPassword} onChangeText={setConfirmEmailPassword} placeholderTextColor={theme.subtext} />
               <TouchableOpacity style={{ height: 40, borderRadius: 8, marginTop: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: theme.primary }} onPress={handleUpdateEmail}>
@@ -820,7 +1206,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             </View>
 
             <Text style={{ fontSize: 15, fontWeight: '700', marginBottom: 12, color: theme.text }}>{t('profile.changePassword')}</Text>
-            <View style={{ borderRadius: 12, padding: 16, backgroundColor: theme.card }}>
+            <View style={{ borderRadius: 12, padding: 16, marginBottom: 16, backgroundColor: theme.card }}>
               {[
                 { label: t('profile.currentPassword'), value: currentPassword, setter: setCurrentPassword },
                 { label: t('profile.newPassword'), value: newPassword, setter: setNewPassword },
@@ -833,6 +1219,19 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
               ))}
               <SaveButton label={t('profile.updatePassword')} onPress={handleSavePassword} theme={theme} />
             </View>
+
+            <Text style={{ fontSize: 15, fontWeight: '700', marginBottom: 12, color: theme.text }}>
+              {t('profile.sessions')}
+            </Text>
+            <View style={{ borderRadius: 12, padding: 16, backgroundColor: theme.card }}>
+              <Text style={{ fontSize: 13, color: theme.subtext }}>
+                {t('profile.sessionsDesc')}
+              </Text>
+              <DangerButton
+                label={t('profile.logoutAllDevices')}
+                onPress={handleLogoutAllDevices}
+              />
+            </View>
           </View>
         </TabPane>
       )}
@@ -844,29 +1243,37 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
             <View style={{ borderRadius: 12, padding: 12, backgroundColor: theme.card }}>
               <Text style={{ fontSize: 11, fontWeight: '700', marginBottom: 8, color: theme.subtext }}>{t('profile.deliveryChannels')}</Text>
               {[
-                { key: 'email', label: t('profile.emailNotifications') },
-                { key: 'inApp', label: t('profile.inAppNotifications') },
+                { key: 'email_enabled', label: t('profile.emailNotifications') },
+                { key: 'in_app_enabled', label: t('profile.inAppNotifications') },
               ].map(item => (
                 <View key={item.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }}>
                   <Text style={{ color: theme.text }}>{item.label}</Text>
-                  <Switch value={(notifChannels as any)[item.key]} onValueChange={v => setNotifChannels(prev => ({ ...prev, [item.key]: v }))} trackColor={{ true: theme.primary }} />
+                  <Switch
+                    value={(notifPrefs as any)[item.key]}
+                    onValueChange={v => setNotifPrefs(prev => ({ ...prev, [item.key]: v }))}
+                    trackColor={{ true: theme.primary }}
+                  />
                 </View>
               ))}
 
               <View style={{ height: 1, backgroundColor: theme.border, marginVertical: 8 }} />
               <Text style={{ fontSize: 11, fontWeight: '700', marginBottom: 8, color: theme.subtext }}>{t('profile.triggerEvents')}</Text>
               {[
-                { key: 'comments', label: 'Community comments', desc: 'When a user comments your shared prompts' },
-                { key: 'followers', label: 'New followers', desc: 'When another creator follows your profile' },
-                { key: 'ratings', label: 'Ratings & stars', desc: 'When a rating is given to your creations' },
-                { key: 'copies', label: 'Prompt copies', desc: 'When your prompts are saved to another library' },
+                { key: 'notify_comments', label: t('profile.notifications.comments.label'), desc: t('profile.notifications.comments.desc') },
+                { key: 'notify_followers', label: t('profile.notifications.followers.label'), desc: t('profile.notifications.followers.desc') },
+                { key: 'notify_ratings', label: t('profile.notifications.ratings.label'), desc: t('profile.notifications.ratings.desc') },
+                { key: 'notify_copies', label: t('profile.notifications.copies.label'), desc: t('profile.notifications.copies.desc') },
               ].map(item => (
                 <View key={item.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }}>
                   <View style={{ flex: 0.85 }}>
                     <Text style={{ color: theme.text }}>{item.label}</Text>
                     <Text style={{ fontSize: 12, color: theme.subtext, marginTop: 2 }}>{item.desc}</Text>
                   </View>
-                  <Switch value={(notifTypes as any)[item.key]} onValueChange={v => setNotifTypes(prev => ({ ...prev, [item.key]: v }))} trackColor={{ true: theme.primary }} />
+                  <Switch
+                    value={(notifPrefs as any)[item.key]}
+                    onValueChange={v => setNotifPrefs(prev => ({ ...prev, [item.key]: v }))}
+                    trackColor={{ true: theme.primary }}
+                  />
                 </View>
               ))}
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 }}>
@@ -874,10 +1281,14 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                   <Text style={{ color: theme.text }}>{t('profile.weeklyDigest')}</Text>
                   <Text style={{ fontSize: 12, color: theme.subtext, marginTop: 2 }}>{t('profile.weeklyDigestDesc')}</Text>
                 </View>
-                <Switch value={notifTypes.digest} onValueChange={v => setNotifTypes(prev => ({ ...prev, digest: v }))} trackColor={{ true: theme.primary }} />
+                <Switch
+                  value={notifPrefs.notify_weekly_digest}
+                  onValueChange={v => setNotifPrefs(prev => ({ ...prev, notify_weekly_digest: v }))}
+                  trackColor={{ true: theme.primary }}
+                />
               </View>
 
-              <SaveButton label={t('profile.saveProfile', { defaultValue: 'Save' })} onPress={handleSaveNotifications} theme={theme} />
+              <SaveButton label={t('profile.saveProfile')} onPress={handleSaveNotifications} theme={theme} />
             </View>
           </View>
         </TabPane>
@@ -892,7 +1303,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
                 <View key={lang}>
                   {i > 0 && <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: 12 }} />}
                   <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 12 }} onPress={() => handleLanguagePreferenceChange(lang)}>
-                    <Text style={{ color: theme.text }}>{lang === 'en' ? 'English' : 'Français'}</Text>
+                    <Text style={{ color: theme.text }}>{lang === 'en' ? t('profile.preferences.lang_en') : t('profile.preferences.lang_fr')}</Text>
                     {profileLanguage === lang && <Ionicons name="checkmark" size={20} color={theme.primary} />}
                   </TouchableOpacity>
                 </View>
