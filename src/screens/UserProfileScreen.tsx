@@ -27,6 +27,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 
 type Tab = 'prompts' | 'contexts';
+type FollowButtonState = 'follow' | 'following' | 'follow_back';
 
 // ─── Fade + slide-up reveal (identique à ContextDetailScreen) ───────────────
 function useReveal(delay = 0, distance = 16) {
@@ -160,6 +161,36 @@ export default function UserProfileScreen({ navigation, route }: any) {
   const [loadingFollow, setLoadingFollow] = useState(false);
   const followBounce = useRef(new Animated.Value(1)).current;
 
+  // ── Suivi réciproque : est-ce que initialUser ME suit ? ────────────────────
+  // null = pas encore vérifié (on n'affiche pas "Suivre en retour" tant qu'on
+  // ne le sait pas, pour éviter un flash "Suivre" -> "Suivre en retour").
+  const [isFollowedBy, setIsFollowedBy] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (isSelf) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const followers = await ApiService.getFollowers(); // liste des gens qui ME suivent
+        if (cancelled) return;
+        setIsFollowedBy(followers.some((f: any) => f.id === initialUser.id));
+      } catch (err) {
+        // silencieux : on retombe sur le cas "Follow" par défaut
+        if (!cancelled) setIsFollowedBy(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [initialUser.id, isSelf]);
+
+  // ── État du bouton, façon Instagram : Follow / Following / Follow Back ─────
+  const followState: FollowButtonState = isFollowing
+    ? 'following'
+    : isFollowedBy
+      ? 'follow_back'
+      : 'follow';
+
   // ── Profil créateur complet ────────────────────────────────────────────────
   const [creator, setCreator] = useState<CreatorProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -221,8 +252,8 @@ export default function UserProfileScreen({ navigation, route }: any) {
     return () => { cancelled = true; };
   }, [initialUser.id]);
 
-  // ── Follow / Unfollow ───────────────────────────────────────────────────────
-  const handleFollowToggle = async () => {
+  // ── Follow / Unfollow (action réelle, appelée après confirmation) ──────────
+  const performFollowToggle = async () => {
     if (loadingFollow) return;
     setLoadingFollow(true);
 
@@ -249,6 +280,29 @@ export default function UserProfileScreen({ navigation, route }: any) {
     } finally {
       setLoadingFollow(false);
     }
+  };
+
+  // ── Point d'entrée du bouton : confirmation avant unfollow, direct sinon ───
+  const handleFollowToggle = () => {
+    if (loadingFollow) return;
+
+    if (isFollowing) {
+      Alert.alert(
+        t('userProfile.unfollowTitle', { name }),
+        undefined,
+        [
+          { text: t('common.cancel', { defaultValue: 'Annuler' }), style: 'cancel' },
+          {
+            text: t('userProfile.unfollow', { defaultValue: 'Ne plus suivre' }),
+            style: 'destructive',
+            onPress: performFollowToggle,
+          },
+        ]
+      );
+      return;
+    }
+
+    performFollowToggle();
   };
 
   // ── Pagination : Prompts ────────────────────────────────────────────────────
@@ -490,26 +544,47 @@ export default function UserProfileScreen({ navigation, route }: any) {
           </Animated.View>
         )}
 
+        {/* ── Bouton follow, façon Instagram : Follow / Following / Follow Back ── */}
         {!isSelf && (
           <Animated.View style={followReveal}>
             <Pressable onPress={handleFollowToggle} disabled={loadingFollow}>
               <Animated.View
                 style={[
                   styles.followButton,
-                  {
-                    backgroundColor: isFollowing ? 'transparent' : theme.primary,
-                    borderColor: isFollowing ? theme.border : theme.primary,
-                    borderWidth: 1,
-                    transform: [{ scale: followBounce }],
-                  },
+                  followState === 'following'
+                    ? {
+                        backgroundColor: 'transparent',
+                        borderColor: theme.border,
+                        borderWidth: 1,
+                      }
+                    : {
+                        backgroundColor: theme.primary,
+                        borderColor: theme.primary,
+                        borderWidth: 1,
+                      },
+                  { transform: [{ scale: followBounce }] },
                 ]}
               >
                 {loadingFollow ? (
-                  <ActivityIndicator size="small" color={isFollowing ? theme.subtext : '#FFF'} />
+                  <ActivityIndicator size="small" color={followState === 'following' ? theme.subtext : '#FFF'} />
                 ) : (
-                  <Text style={[styles.followButtonText, { color: isFollowing ? theme.subtext : '#FFF' }]}>
-                    {isFollowing ? t('userProfile.following') : t('userProfile.follow')}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text
+                      style={[
+                        styles.followButtonText,
+                        { color: followState === 'following' ? theme.text : '#FFF' },
+                      ]}
+                    >
+                      {followState === 'following'
+                        ? t('userProfile.following', { defaultValue: 'Suivi(e)' })
+                        : followState === 'follow_back'
+                          ? t('userProfile.followBack', { defaultValue: 'Suivre en retour' })
+                          : t('userProfile.follow', { defaultValue: 'Suivre' })}
+                    </Text>
+                    {followState === 'following' && (
+                      <Ionicons name="chevron-down" size={14} color={theme.subtext} />
+                    )}
+                  </View>
                 )}
               </Animated.View>
             </Pressable>

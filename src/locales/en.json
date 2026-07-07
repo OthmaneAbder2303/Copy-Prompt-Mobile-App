@@ -652,7 +652,10 @@
   },
   "userProfile": {
     "follow": "Follow",
-    "following": "Following"
-    }
+    "following": "Following",
+    "followBack": "Follow Back",
+    "unfollow": "Unfollow",
+    "unfollowTitle": "Unfollow {{name}}?"
+  }
 
 }
