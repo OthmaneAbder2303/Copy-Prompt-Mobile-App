@@ -115,7 +115,17 @@
       "apply": "Appliquer",
       "prompts": "Prompts",
       "content": "Contenu",
-      "contributors": "Contributeurs"
+      "contributors": "Contributeurs",
+      "mostLiked": "Les plus aimés",
+      "topRated": "Les mieux notés",
+      "category": "Catégorie",
+      "categories": {
+        "all": "Toutes",
+        "generalChat": "Chat général",
+        "imageGeneration": "Génération d'image",
+        "codeGeneration": "Génération de code",
+        "videoGeneration": "Génération de vidéo"
+      }
     },
     "empty": "Aucun prompt trouvé pour ces critères.",
     "sortedBy": "Trié par :",

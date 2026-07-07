@@ -115,7 +115,17 @@
       "apply": "Apply",
       "prompts": "Prompts",
       "content": "Content",
-      "contributors": "Contributors"
+      "contributors": "Contributors",
+      "mostLiked": "Most liked",
+      "topRated": "Top rated",
+      "category": "Category",
+      "categories": {
+        "all": "All",
+        "generalChat": "General Chat",
+        "imageGeneration": "Image Generation",
+        "codeGeneration": "Code Generation",
+        "videoGeneration": "Video Generation"
+      }
     },
     "empty": "No prompts found for these filters.",
     "sortedBy": "Sorted by:",

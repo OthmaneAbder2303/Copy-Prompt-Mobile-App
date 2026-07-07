@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next';
 
 // Import des Contextes
 import { AuthProvider, useAuth } from './src/context/AuthContext';
-import { OptimizationProvider } from './src/context/OptimizationContext';
 import { PersonasProvider } from './src/context/PersonasContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
 import { PremiumProvider } from './src/context/PremiumContext';
@@ -27,7 +26,6 @@ import OnboardingScreen from './src/screens/OnboardingScreen';
 // import DiscoverScreen from './src/screens/discover/DiscoverScreen';
 // import ProfileScreen from './src/screens/profile/ProfileScreen';
 import ReleaseNotesScreen from './src/screens/profile/ReleaseNotesScreen';
-import HistoryScreen from './src/screens/HistoryScreen';
 import PromptDetailScreen from './src/screens/PromptDetailScreen';
 import AnalyticsScreen from './src/screens/profile/AnalyticsScreen';
 import AuthPortalScreen from './src/screens/auth/AuthPortalScreen';
@@ -168,7 +166,6 @@ function NavigationSwitch() {
           <>
             <Stack.Screen name="MainTabs" component={MainTabNavigator} />
             <Stack.Screen name="ReleaseNotes" component={ReleaseNotesScreen} />
-            <Stack.Screen name="History" component={HistoryScreen} />
             <Stack.Screen name="PromptDetail" component={PromptDetailScreen} />
             <Stack.Screen name="Analytics" component={AnalyticsScreen} />
           </>
@@ -189,17 +186,15 @@ export default function App() {
       <ThemeProvider>
         <LanguageProvider>
           <AuthProvider>
-            <OptimizationProvider>
-              <PersonasProvider>
-                <FavoritesProvider>
-                  <PremiumProvider>
-                    <TabBarVisibilityProvider>
-                      <NavigationSwitch />
-                    </TabBarVisibilityProvider>
-                  </PremiumProvider>
-                </FavoritesProvider>
-              </PersonasProvider>
-            </OptimizationProvider>
+            <PersonasProvider>
+              <FavoritesProvider>
+                <PremiumProvider>
+                  <TabBarVisibilityProvider>
+                    <NavigationSwitch />
+                  </TabBarVisibilityProvider>
+                </PremiumProvider>
+              </FavoritesProvider>
+            </PersonasProvider>
           </AuthProvider>
         </LanguageProvider>
       </ThemeProvider>

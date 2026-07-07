@@ -32,6 +32,7 @@ const DEFAULT_FILTERS: DiscoverFilters = {
   tab: 'PROMPTS',
   tags: [],
   sort: 'NEW',
+  category: 'ALL',
 };
 
 const HORIZONTAL_CARD_WIDTH = 260;
@@ -206,14 +207,35 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         p.description?.toLowerCase().includes(q) ||
         p.author?.name?.toLowerCase().includes(q));
     }
+    // ── Filtre catégorie (ignoré si 'ALL' ou absent) ──────────────────────
+    // C'était le premier bug : filters.category n'était jamais consulté ici,
+    // donc le sélecteur de catégorie du bottom sheet n'avait aucun effet.
+    if (filters.category && filters.category !== 'ALL') {
+      list = list.filter(p => p.category === filters.category);
+    }
     if (filters.tags.length > 0) {
       list = list.filter(p =>
         filters.tags.every(tag => p.tags?.some(pt => pt.toLowerCase() === tag.toLowerCase())));
     }
-    list.sort((a, b) =>
-      filters.sort === 'NEW'
-        ? new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        : b.copies_count - a.copies_count);
+    // ── Tri : les 4 options doivent être gérées explicitement. Avant, seul
+    // 'NEW' était testé et TOUT le reste (MOST_COPIED, MOST_LIKED, TOP_RATED)
+    // retombait sur le même tri par copies_count — donc MOST_LIKED/TOP_RATED
+    // semblaient ne "rien faire" puisqu'ils donnaient le même résultat que
+    // MOST_COPIED.
+    switch (filters.sort) {
+      case 'NEW':
+        list.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        break;
+      case 'MOST_COPIED':
+        list.sort((a, b) => (b.copies_count || 0) - (a.copies_count || 0));
+        break;
+      case 'MOST_LIKED':
+        list.sort((a, b) => (b.likes_count || 0) - (a.likes_count || 0));
+        break;
+      case 'TOP_RATED':
+        list.sort((a, b) => (b.average_rating || 0) - (a.average_rating || 0));
+        break;
+    }
     return list;
   }, [prompts, searchQuery, filters]);
 
@@ -226,10 +248,18 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         c.description?.toLowerCase().includes(q) ||
         c.category?.toLowerCase().includes(q));
     }
-    list.sort((a, b) =>
-      filters.sort === 'NEW'
-        ? new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime()
-        : a.title.localeCompare(b.title));
+    switch (filters.sort) {
+      case 'MOST_COPIED':
+        // Les contexts n'ont pas de copies_count dans leur schéma : on
+        // retombe sur un tri alphabétique plutôt que de filtrer sur un champ
+        // inexistant.
+        list.sort((a, b) => a.title.localeCompare(b.title));
+        break;
+      case 'NEW':
+      default:
+        list.sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime());
+        break;
+    }
     return list;
   }, [contexts, searchQuery, filters]);
 
