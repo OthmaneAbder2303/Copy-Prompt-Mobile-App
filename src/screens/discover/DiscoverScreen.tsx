@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   StyleSheet,
   View,
@@ -11,6 +11,8 @@ import {
   Share,
   ActivityIndicator,
   Image,
+  Animated,
+  Easing,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,6 +35,81 @@ const DEFAULT_FILTERS: DiscoverFilters = {
 };
 
 const HORIZONTAL_CARD_WIDTH = 260;
+
+// ─── Fade + slide-up reveal (identique aux autres screens) ──────────────────
+function FadeSlideIn({
+  children,
+  delay = 0,
+  distance = 18,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  distance?: number;
+  style?: any;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(distance)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  return (
+    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+// ─── Pressable with spring scale (identique aux autres screens) ─────────────
+function SpringPress({
+  children,
+  onPress,
+  style,
+  disabled = false,
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+  style?: any;
+  disabled?: boolean;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const pressIn = () => {
+    Animated.spring(scale, { toValue: 0.95, useNativeDriver: true, speed: 40, bounciness: 4 }).start();
+  };
+  const pressOut = () => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 }).start();
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={1}
+      onPress={onPress}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
+      disabled={disabled}
+    >
+      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
+    </TouchableOpacity>
+  );
+}
 
 export default function DiscoverScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
@@ -246,200 +323,206 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 
   // ── RENDER: PROMPT CARD ───────────────────────────────────────────────────
 
-  const renderPromptCard = (item: ExplorePrompt, horizontal: boolean) => (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={() => navigation.navigate('PromptDetail', { promptItem: item })}
+  const renderPromptCard = (item: ExplorePrompt, horizontal: boolean, index: number = 0) => (
+    <FadeSlideIn
+      delay={Math.min(index, 8) * (horizontal ? 70 : 50)}
+      distance={14}
       style={horizontal ? { width: HORIZONTAL_CARD_WIDTH, marginRight: 14 } : undefined}
     >
-      <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <View style={[styles.categoryBadge, { backgroundColor: theme.primary + '18' }]}>
-          <Ionicons name="flash-outline" size={11} color={theme.primary} />
-          <Text style={[styles.categoryBadgeText, { color: theme.primary }]}>
-            {t('discover.promptBadge')}
-          </Text>
-        </View>
-
-        <View style={styles.metaRow}>
-          <Text style={[styles.authorName, { color: theme.text }]} numberOfLines={1}>
-            {item.author?.name || t('common.anonymous')}
-          </Text>
-          <Text style={[styles.dateText, { color: theme.subtext }]}>
-            {item.created_at
-              ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
-              : ''}
-          </Text>
-        </View>
-
-        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
-        <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
-          {item.description || item.content}
-        </Text>
-
-        {item.tags && item.tags.length > 0 && (
-          <View style={styles.tagsContainer}>
-            {item.tags.slice(0, 3).map((tag, idx) => (
-              <Text key={idx} style={[styles.hashtag, { color: theme.primary }]}>#{tag}</Text>
-            ))}
-          </View>
-        )}
-
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Ionicons name="star" size={13} color="#FFB800" />
-            <Text style={[styles.statValue, { color: theme.text }]}>
-              {typeof item.average_rating === 'number' ? item.average_rating.toFixed(1) : '0.0'}
+      <SpringPress onPress={() => navigation.navigate('PromptDetail', { promptItem: item })}>
+        <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={[styles.categoryBadge, { backgroundColor: theme.primary + '18' }]}>
+            <Ionicons name="flash-outline" size={11} color={theme.primary} />
+            <Text style={[styles.categoryBadgeText, { color: theme.primary }]}>
+              {t('discover.promptBadge')}
             </Text>
           </View>
-          <View style={styles.statItem}>
-            <Ionicons name="copy-outline" size={13} color={theme.subtext} />
-            <Text style={[styles.statValue, { color: theme.subtext }]}>{item.copies_count || 0}</Text>
+
+          <View style={styles.metaRow}>
+            <Text style={[styles.authorName, { color: theme.text }]} numberOfLines={1}>
+              {item.author?.name || t('common.anonymous')}
+            </Text>
+            <Text style={[styles.dateText, { color: theme.subtext }]}>
+              {item.created_at
+                ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
+                : ''}
+            </Text>
+          </View>
+
+          <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
+          <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
+            {item.description || item.content}
+          </Text>
+
+          {item.tags && item.tags.length > 0 && (
+            <View style={styles.tagsContainer}>
+              {item.tags.slice(0, 3).map((tag, idx) => (
+                <Text key={idx} style={[styles.hashtag, { color: theme.primary }]}>#{tag}</Text>
+              ))}
+            </View>
+          )}
+
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Ionicons name="star" size={13} color="#FFB800" />
+              <Text style={[styles.statValue, { color: theme.text }]}>
+                {typeof item.average_rating === 'number' ? item.average_rating.toFixed(1) : '0.0'}
+              </Text>
+            </View>
+            <View style={styles.statItem}>
+              <Ionicons name="copy-outline" size={13} color={theme.subtext} />
+              <Text style={[styles.statValue, { color: theme.subtext }]}>{item.copies_count || 0}</Text>
+            </View>
+          </View>
+
+          <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
+            <TouchableOpacity onPress={() => handleCopyPrompt(item)} style={styles.actionButton}>
+              <Ionicons name="copy-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
+            </TouchableOpacity>
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            <TouchableOpacity onPress={() => handleSavePrompt(item)} style={styles.actionButton}>
+              <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
+            </TouchableOpacity>
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            <TouchableOpacity
+              onPress={async () => {
+                try {
+                  await Share.share({ title: item.title, message: `${item.title}\n\n${item.content || item.description}` });
+                } catch {}
+              }}
+              style={styles.actionButton}
+            >
+              <Ionicons name="share-social-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
+            </TouchableOpacity>
           </View>
         </View>
-
-        <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
-          <TouchableOpacity onPress={() => handleCopyPrompt(item)} style={styles.actionButton}>
-            <Ionicons name="copy-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <TouchableOpacity onPress={() => handleSavePrompt(item)} style={styles.actionButton}>
-            <Ionicons name="bookmark-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <TouchableOpacity
-            onPress={async () => {
-              try {
-                await Share.share({ title: item.title, message: `${item.title}\n\n${item.content || item.description}` });
-              } catch {}
-            }}
-            style={styles.actionButton}
-          >
-            <Ionicons name="share-social-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </TouchableOpacity>
+      </SpringPress>
+    </FadeSlideIn>
   );
 
   // ── RENDER: CONTEXT CARD ─────────────────────────────────────────────────
 
-  const renderContextCard = (item: Persona, horizontal: boolean) => (
-    <TouchableOpacity
-      activeOpacity={0.9}
-      onPress={() => navigation.navigate('ContextDetail', { context: item })}
+  const renderContextCard = (item: Persona, horizontal: boolean, index: number = 0) => (
+    <FadeSlideIn
+      delay={Math.min(index, 8) * (horizontal ? 70 : 50)}
+      distance={14}
       style={horizontal ? { width: HORIZONTAL_CARD_WIDTH, marginRight: 14 } : undefined}
     >
-      <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        <View style={[styles.categoryBadge, { backgroundColor: '#7C3AED18' }]}>
-          <Ionicons name="person-outline" size={11} color="#7C3AED" />
-          <Text style={[styles.categoryBadgeText, { color: '#7C3AED' }]}>
-            {item.category || t('discover.contextBadge')}
-          </Text>
-        </View>
-
-        <View style={styles.metaRow}>
-          <Text style={[styles.authorName, { color: theme.subtext }]} numberOfLines={1}>
-            {t('discover.contextBadge')}
-          </Text>
-          <Text style={[styles.dateText, { color: theme.subtext }]}>
-            {item.created_at
-              ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
-              : ''}
-          </Text>
-        </View>
-
-        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
-        <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
-          {item.description || item.content}
-        </Text>
-
-        <View style={styles.tagsContainer}>
-          {item.category ? (
-            <Text style={[styles.hashtag, { color: '#7C3AED' }]}>#{item.category}</Text>
-          ) : (
-            <Text style={[styles.hashtag, { color: theme.subtext, opacity: 0 }]}>{'#'}</Text>
-          )}
-        </View>
-
-        <View style={styles.statsRow}>
-          <View style={styles.statItem}>
-            <Ionicons name="document-text-outline" size={13} color={theme.subtext} />
-            <Text style={[styles.statValue, { color: theme.subtext }]}>
-              {item.content?.length ?? 0} {t('discover.chars')}
+      <SpringPress onPress={() => navigation.navigate('ContextDetail', { context: item })}>
+        <View style={[styles.contentCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={[styles.categoryBadge, { backgroundColor: '#7C3AED18' }]}>
+            <Ionicons name="person-outline" size={11} color="#7C3AED" />
+            <Text style={[styles.categoryBadgeText, { color: '#7C3AED' }]}>
+              {item.category || t('discover.contextBadge')}
             </Text>
           </View>
-        </View>
 
-        <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
-          <TouchableOpacity onPress={() => handleCopyContext(item)} style={styles.actionButton}>
-            <Ionicons name="copy-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <TouchableOpacity onPress={() => handleSaveContext(item)} style={styles.actionButton}>
-            <Ionicons name="bookmark-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
-          </TouchableOpacity>
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <TouchableOpacity
-            onPress={async () => {
-              try {
-                await Share.share({ title: item.title, message: `${item.title}\n\n${item.content}` });
-              } catch {}
-            }}
-            style={styles.actionButton}
-          >
-            <Ionicons name="share-social-outline" size={15} color={theme.text} />
-            <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
-          </TouchableOpacity>
+          <View style={styles.metaRow}>
+            <Text style={[styles.authorName, { color: theme.subtext }]} numberOfLines={1}>
+              {t('discover.contextBadge')}
+            </Text>
+            <Text style={[styles.dateText, { color: theme.subtext }]}>
+              {item.created_at
+                ? new Date(item.created_at).toLocaleDateString(i18n.language === 'fr' ? 'fr-FR' : 'en-US')
+                : ''}
+            </Text>
+          </View>
+
+          <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.title}</Text>
+          <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={3}>
+            {item.description || item.content}
+          </Text>
+
+          <View style={styles.tagsContainer}>
+            {item.category ? (
+              <Text style={[styles.hashtag, { color: '#7C3AED' }]}>#{item.category}</Text>
+            ) : (
+              <Text style={[styles.hashtag, { color: theme.subtext, opacity: 0 }]}>{'#'}</Text>
+            )}
+          </View>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Ionicons name="document-text-outline" size={13} color={theme.subtext} />
+              <Text style={[styles.statValue, { color: theme.subtext }]}>
+                {item.content?.length ?? 0} {t('discover.chars')}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
+            <TouchableOpacity onPress={() => handleCopyContext(item)} style={styles.actionButton}>
+              <Ionicons name="copy-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
+            </TouchableOpacity>
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            <TouchableOpacity onPress={() => handleSaveContext(item)} style={styles.actionButton}>
+              <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
+            </TouchableOpacity>
+            <View style={[styles.divider, { backgroundColor: theme.border }]} />
+            <TouchableOpacity
+              onPress={async () => {
+                try {
+                  await Share.share({ title: item.title, message: `${item.title}\n\n${item.content}` });
+                } catch {}
+              }}
+              style={styles.actionButton}
+            >
+              <Ionicons name="share-social-outline" size={15} color={theme.text} />
+              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
-    </TouchableOpacity>
+      </SpringPress>
+    </FadeSlideIn>
   );
 
   // ── RENDER: USER CARD ─────────────────────────────────────────────────────
 
-  const renderUserCard = (item: ExplorePromptAuthor & { promptCount?: number }, horizontal: boolean) => (
-    <TouchableOpacity
+  const renderUserCard = (item: ExplorePromptAuthor & { promptCount?: number }, horizontal: boolean, index: number = 0) => (
+    <FadeSlideIn
       key={item.id}
-      activeOpacity={0.85}
-      onPress={() => navigateToUserProfile(item)}
+      delay={Math.min(index, 8) * (horizontal ? 70 : 50)}
+      distance={14}
       style={horizontal ? { width: 220, marginRight: 12 } : { marginBottom: 12 }}
     >
-      <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-        {item.avatar_url ? (
-          <Image source={{ uri: item.avatar_url }} style={styles.userAvatar} />
-        ) : (
-          <View style={[styles.userAvatarFallback, { backgroundColor: theme.primary }]}>
-            <Text style={styles.userAvatarLetter}>{(item.name || 'A').charAt(0).toUpperCase()}</Text>
-          </View>
-        )}
-        <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <Text style={{ color: theme.subtext, fontSize: 11, marginTop: 2 }}>
-            {t('promptDetail.level', { level: item.level || 1 })}
-          </Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <View style={[styles.xpBadge, { backgroundColor: '#FFB80015' }]}>
-            <Text style={{ color: '#FFB800', fontSize: 11, fontWeight: '700' }}>+{item.exp || 0} XP</Text>
-          </View>
-          {/* Show following pill on the card so the user has a visual hint */}
-          {followingIds.has(item.id) && (
-            <View style={[styles.xpBadge, { backgroundColor: theme.primary + '15' }]}>
-              <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>
-                {t('userProfile.following')}
-              </Text>
+      <SpringPress onPress={() => navigateToUserProfile(item)}>
+        <View style={[styles.userCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          {item.avatar_url ? (
+            <Image source={{ uri: item.avatar_url }} style={styles.userAvatar} />
+          ) : (
+            <View style={[styles.userAvatarFallback, { backgroundColor: theme.primary }]}>
+              <Text style={styles.userAvatarLetter}>{(item.name || 'A').charAt(0).toUpperCase()}</Text>
             </View>
           )}
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
+              {item.name}
+            </Text>
+            <Text style={{ color: theme.subtext, fontSize: 11, marginTop: 2 }}>
+              {t('promptDetail.level', { level: item.level || 1 })}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <View style={[styles.xpBadge, { backgroundColor: '#FFB80015' }]}>
+              <Text style={{ color: '#FFB800', fontSize: 11, fontWeight: '700' }}>+{item.exp || 0} XP</Text>
+            </View>
+            {/* Show following pill on the card so the user has a visual hint */}
+            {followingIds.has(item.id) && (
+              <View style={[styles.xpBadge, { backgroundColor: theme.primary + '15' }]}>
+                <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>
+                  {t('userProfile.following')}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
-      </View>
-    </TouchableOpacity>
+      </SpringPress>
+    </FadeSlideIn>
   );
 
   // ── RENDER: SEARCH BAR (shared) ───────────────────────────────────────────
@@ -464,12 +547,12 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
         )}
       </View>
       {withFilterButton && (
-        <TouchableOpacity
+        <SpringPress
           onPress={() => setFilterSheetVisible(true)}
           style={[styles.filterButton, { backgroundColor: theme.card, borderColor: theme.border }]}
         >
           <Ionicons name="options-outline" size={20} color={theme.text} />
-        </TouchableOpacity>
+        </SpringPress>
       )}
     </View>
   );
@@ -485,15 +568,19 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
       contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
       ListHeaderComponent={
         <View style={styles.headerBlock}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
-          <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>{t('discover.subtitle')}</Text>
+          <FadeSlideIn delay={0}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('discover.heading')}</Text>
+            <Text style={[styles.sectionSubtitle, { color: theme.subtext }]}>{t('discover.subtitle')}</Text>
+          </FadeSlideIn>
 
-          {renderSearchBar(true, false)}
+          <FadeSlideIn delay={60}>
+            {renderSearchBar(true, false)}
+          </FadeSlideIn>
 
           {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 30 }} />}
 
           {!loading && topUsers.length > 0 && (
-            <View style={{ marginBottom: 28 }}>
+            <FadeSlideIn delay={120} style={{ marginBottom: 28 }}>
               <View style={styles.railHeader}>
                 <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topUsers')}</Text>
                 <TouchableOpacity onPress={() => openSeeAll('USERS')}>
@@ -505,13 +592,13 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 data={topUsers}
                 keyExtractor={u => u.id.toString()}
                 showsHorizontalScrollIndicator={false}
-                renderItem={({ item }) => renderUserCard(item, true)}
+                renderItem={({ item, index }) => renderUserCard(item, true, index)}
               />
-            </View>
+            </FadeSlideIn>
           )}
 
           {!loading && topPrompts.length > 0 && (
-            <View style={{ marginBottom: 28 }}>
+            <FadeSlideIn delay={190} style={{ marginBottom: 28 }}>
               <View style={styles.railHeader}>
                 <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topPrompts')}</Text>
                 <TouchableOpacity onPress={() => openSeeAll('PROMPTS')}>
@@ -523,13 +610,13 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 data={topPrompts}
                 keyExtractor={p => p.id.toString()}
                 showsHorizontalScrollIndicator={false}
-                renderItem={({ item }) => renderPromptCard(item, true)}
+                renderItem={({ item, index }) => renderPromptCard(item, true, index)}
               />
-            </View>
+            </FadeSlideIn>
           )}
 
           {!loading && topContexts.length > 0 && (
-            <View style={{ marginBottom: 12 }}>
+            <FadeSlideIn delay={260} style={{ marginBottom: 12 }}>
               <View style={styles.railHeader}>
                 <Text style={[styles.railTitle, { color: theme.text }]}>{t('discover.rails.topContexts')}</Text>
                 <TouchableOpacity onPress={() => openSeeAll('CONTENT')}>
@@ -541,15 +628,15 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 data={topContexts}
                 keyExtractor={c => c.id}
                 showsHorizontalScrollIndicator={false}
-                renderItem={({ item }) => renderContextCard(item, true)}
+                renderItem={({ item, index }) => renderContextCard(item, true, index)}
               />
-            </View>
+            </FadeSlideIn>
           )}
 
           {!loading && prompts.length === 0 && contexts.length === 0 && (
-            <View style={{ padding: 40, alignItems: 'center' }}>
+            <FadeSlideIn delay={100} style={{ padding: 40, alignItems: 'center' }}>
               <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
-            </View>
+            </FadeSlideIn>
           )}
         </View>
       }
@@ -568,47 +655,51 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
       contentContainerStyle={{ paddingBottom: insets.bottom + 20, paddingHorizontal: 20 }}
       ListHeaderComponent={
         <View style={{ marginBottom: 16 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-            <TouchableOpacity onPress={handleBackToHome} style={{ padding: 4 }}>
-              <Ionicons name="arrow-back" size={24} color={theme.text} />
-            </TouchableOpacity>
-            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>
-              {t('discover.resultsCount', { count: resultsCount })}
-            </Text>
-            <TouchableOpacity
-              onPress={() => setFilterSheetVisible(true)}
-              style={[styles.filterButton, { width: 36, height: 36, backgroundColor: theme.card, borderColor: theme.border }]}
-            >
-              <Ionicons name="options-outline" size={18} color={theme.text} />
-            </TouchableOpacity>
-          </View>
-
-          {renderSearchBar(false, true)}
-
-          {filters.tags.length > 0 && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-              {filters.tags.map(tag => (
-                <View key={tag} style={[styles.activeTag, { backgroundColor: theme.primary + '15' }]}>
-                  <Text style={{ color: theme.primary, fontSize: 11, fontWeight: '600' }}>#{tag}</Text>
-                </View>
-              ))}
+          <FadeSlideIn delay={0} distance={-8}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <TouchableOpacity onPress={handleBackToHome} style={{ padding: 4 }}>
+                <Ionicons name="arrow-back" size={24} color={theme.text} />
+              </TouchableOpacity>
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>
+                {t('discover.resultsCount', { count: resultsCount })}
+              </Text>
+              <SpringPress
+                onPress={() => setFilterSheetVisible(true)}
+                style={[styles.filterButton, { width: 36, height: 36, backgroundColor: theme.card, borderColor: theme.border }]}
+              >
+                <Ionicons name="options-outline" size={18} color={theme.text} />
+              </SpringPress>
             </View>
-          )}
+          </FadeSlideIn>
+
+          <FadeSlideIn delay={60}>
+            {renderSearchBar(false, true)}
+
+            {filters.tags.length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {filters.tags.map(tag => (
+                  <View key={tag} style={[styles.activeTag, { backgroundColor: theme.primary + '15' }]}>
+                    <Text style={{ color: theme.primary, fontSize: 11, fontWeight: '600' }}>#{tag}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </FadeSlideIn>
 
           {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />}
         </View>
       }
       ListEmptyComponent={
         !loading ? (
-          <View style={{ padding: 40, alignItems: 'center' }}>
+          <FadeSlideIn delay={100} style={{ padding: 40, alignItems: 'center' }}>
             <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
-          </View>
+          </FadeSlideIn>
         ) : null
       }
-      renderItem={({ item }) => {
-        if (isContributorsMode) return renderUserCard(item, false);
-        if (isContentMode) return <View style={{ marginBottom: 14 }}>{renderContextCard(item, false)}</View>;
-        return <View style={{ marginBottom: 14 }}>{renderPromptCard(item, false)}</View>;
+      renderItem={({ item, index }) => {
+        if (isContributorsMode) return renderUserCard(item, false, index);
+        if (isContentMode) return <View style={{ marginBottom: 14 }}>{renderContextCard(item, false, index)}</View>;
+        return <View style={{ marginBottom: 14 }}>{renderPromptCard(item, false, index)}</View>;
       }}
     />
   );
@@ -618,13 +709,15 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
   return (
     <View style={{ flex: 1, backgroundColor: theme.background, paddingTop: insets.top > 0 ? insets.top + 10 : 20 }}>
       {viewMode === 'home' && (
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 }}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8 }}>
-            <Ionicons name="arrow-back" size={24} color={theme.text} />
-          </TouchableOpacity>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>{t('discover.title')}</Text>
-          <View style={{ width: 24 }} />
-        </View>
+        <FadeSlideIn delay={0} distance={-8}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 }}>
+            <SpringPress onPress={() => navigation.goBack()} style={{ padding: 8 }}>
+              <Ionicons name="arrow-back" size={24} color={theme.text} />
+            </SpringPress>
+            <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>{t('discover.title')}</Text>
+            <View style={{ width: 24 }} />
+          </View>
+        </FadeSlideIn>
       )}
 
       {viewMode === 'home' ? renderHome() : renderResults()}

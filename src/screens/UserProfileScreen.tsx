@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,9 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  Animated,
+  Easing,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
@@ -25,6 +28,123 @@ import { useAuth } from '../hooks/useAuth';
 
 type Tab = 'prompts' | 'contexts';
 
+// ─── Fade + slide-up reveal (identique à ContextDetailScreen) ───────────────
+function useReveal(delay = 0, distance = 16) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(distance)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 460,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 460,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  return { opacity, transform: [{ translateY }] };
+}
+
+// ─── Press scale wrapper (identique à ContextDetailScreen) ──────────────────
+function Pressable({
+  children,
+  onPress,
+  style,
+  disabled,
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+  style?: any;
+  disabled?: boolean;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const pressIn = () => {
+    Animated.spring(scale, { toValue: 0.94, useNativeDriver: true, speed: 40, bounciness: 4 }).start();
+  };
+  const pressOut = () => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 }).start();
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={1}
+      onPress={onPress}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
+      disabled={disabled}
+    >
+      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+    </TouchableOpacity>
+  );
+}
+
+// ─── Pulsing ring derrière un point (identique à ContextDetailScreen) ───────
+function PulsingDot({ color }: { color: string }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    ).start();
+  }, []);
+
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
+  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] });
+
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: color,
+        transform: [{ scale }],
+        opacity,
+      }}
+    />
+  );
+}
+
+// ─── Carte animée pour prompts / contexts (staggered reveal) ────────────────
+function AnimatedCard({
+  index,
+  onPress,
+  theme,
+  children,
+}: {
+  index: number;
+  onPress: () => void;
+  theme: any;
+  children: React.ReactNode;
+}) {
+  const reveal = useReveal(Math.min(index, 8) * 55, 14);
+  return (
+    <Animated.View style={reveal}>
+      <Pressable
+        onPress={onPress}
+        style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 export default function UserProfileScreen({ navigation, route }: any) {
   const { user: currentUser } = useAuth();
   const { user: initialUser } = route.params;
@@ -38,6 +158,7 @@ export default function UserProfileScreen({ navigation, route }: any) {
   const [isFollowing, setIsFollowing] = useState<boolean>(initialUser.is_following ?? false);
   const [followersCount, setFollowersCount] = useState<number>(initialUser.followers_count ?? 0);
   const [loadingFollow, setLoadingFollow] = useState(false);
+  const followBounce = useRef(new Animated.Value(1)).current;
 
   // ── Profil créateur complet ────────────────────────────────────────────────
   const [creator, setCreator] = useState<CreatorProfile | null>(null);
@@ -56,6 +177,23 @@ export default function UserProfileScreen({ navigation, route }: any) {
   const [contextsPage, setContextsPage] = useState(1);
   const [contextsLastPage, setContextsLastPage] = useState(1);
   const [loadingMoreContexts, setLoadingMoreContexts] = useState(false);
+
+  // ── Animations d'entrée pour les blocs du header ───────────────────────────
+  const avatarReveal = useReveal(60, 20);
+  const nameReveal = useReveal(120);
+  const badgeReveal = useReveal(170);
+  const bioReveal = useReveal(210);
+  const followReveal = useReveal(250);
+  const statsReveal = useReveal(300);
+  const tabsReveal = useReveal(340, 10);
+
+  // ── Barre de navigation sticky, apparaît au scroll ─────────────────────────
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const headerOpacity = scrollY.interpolate({
+    inputRange: [0, 60, 100],
+    outputRange: [0, 0, 1],
+    extrapolate: 'clamp',
+  });
 
   // ── Chargement initial du profil complet ───────────────────────────────────
   useEffect(() => {
@@ -91,6 +229,11 @@ export default function UserProfileScreen({ navigation, route }: any) {
     const wasFollowing = isFollowing;
     setIsFollowing(!wasFollowing);
     setFollowersCount(prev => wasFollowing ? Math.max(0, prev - 1) : prev + 1);
+
+    Animated.sequence([
+      Animated.spring(followBounce, { toValue: 1.15, useNativeDriver: true, speed: 40, bounciness: 12 }),
+      Animated.spring(followBounce, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 8 }),
+    ]).start();
 
     try {
       const res = wasFollowing
@@ -215,6 +358,13 @@ export default function UserProfileScreen({ navigation, route }: any) {
   // ── Navigation vers ContextDetailScreen ─────────────────────────────────────
   // ContextDetailScreen attend `route.params.context: Persona`.
   // CreatorContext est déjà quasi-compatible (il manque juste user_id, optionnel dans Persona).
+  //
+  // ── MODIFIÉ : on transmet aussi `isOwner: isSelf` explicitement.
+  // C'est cet écran qui sait de façon fiable si le profil consulté est celui
+  // de l'utilisateur courant (via `isSelf`), plutôt que de laisser
+  // ContextDetailScreen deviner à partir d'un champ user_id qui peut être
+  // absent ou mal typé selon l'endpoint d'origine (CreatorContext n'a pas
+  // du tout de user_id, par exemple).
   const handleContextPress = (item: CreatorContext) => {
     const contextForDetail: Persona = {
       id: item.id,
@@ -226,16 +376,12 @@ export default function UserProfileScreen({ navigation, route }: any) {
       created_at: item.created_at,
     };
 
-    navigation.navigate('ContextDetail', { context: contextForDetail });
+    navigation.navigate('ContextDetail', { context: contextForDetail, isOwner: isSelf });
   };
 
   // ── Rendu des items ─────────────────────────────────────────────────────────
-  const renderPromptItem = ({ item }: { item: CreatorPromptItem }) => (
-    <TouchableOpacity
-      style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
-      onPress={() => handlePromptPress(item)}
-      activeOpacity={0.7}
-    >
+  const renderPromptItem = ({ item, index }: { item: CreatorPromptItem; index: number }) => (
+    <AnimatedCard index={index} onPress={() => handlePromptPress(item)} theme={theme}>
       <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
       {!!item.description && (
         <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={2}>
@@ -256,15 +402,11 @@ export default function UserProfileScreen({ navigation, route }: any) {
           <Text style={[styles.cardMetaText, { color: theme.subtext }]}>{item.average_rating.toFixed(1)}</Text>
         </View>
       </View>
-    </TouchableOpacity>
+    </AnimatedCard>
   );
 
-  const renderContextItem = ({ item }: { item: CreatorContext }) => (
-    <TouchableOpacity
-      style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}
-      onPress={() => handleContextPress(item)}
-      activeOpacity={0.7}
-    >
+  const renderContextItem = ({ item, index }: { item: CreatorContext; index: number }) => (
+    <AnimatedCard index={index} onPress={() => handleContextPress(item)} theme={theme}>
       <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>{item.title}</Text>
       {!!item.description && (
         <Text style={[styles.cardDescription, { color: theme.subtext }]} numberOfLines={2}>
@@ -276,73 +418,109 @@ export default function UserProfileScreen({ navigation, route }: any) {
           <Text style={{ color: theme.primary, fontSize: 11, fontWeight: '700' }}>{item.category}</Text>
         </View>
       )}
-    </TouchableOpacity>
+    </AnimatedCard>
   );
 
   const currentData = activeTab === 'prompts' ? prompts : contexts;
   const currentLoadingMore = activeTab === 'prompts' ? loadingMorePrompts : loadingMoreContexts;
 
+  const handleTabChange = (tab: Tab) => {
+    if (tab === activeTab) return;
+    setActiveTab(tab);
+  };
+
   // ── Header (profil + stats + tabs) ──────────────────────────────────────────
   const ListHeader = (
     <View>
+      {/* Wash ambiant, construit uniquement à partir de theme.primary */}
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: -60,
+          left: -40,
+          right: -40,
+          height: 260,
+          backgroundColor: `${theme.primary}1A`,
+          borderBottomLeftRadius: 200,
+          borderBottomRightRadius: 200,
+        }}
+      />
+
       <View style={{ paddingHorizontal: 20, paddingTop: insets.top + 10, marginBottom: 20 }}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8, alignSelf: 'flex-start' }}>
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </TouchableOpacity>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={[styles.navIconBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, alignSelf: 'flex-start' }]}
+        >
+          <Ionicons name="arrow-back" size={20} color={theme.text} />
+        </Pressable>
       </View>
 
       <View style={{ alignItems: 'center', paddingHorizontal: 20 }}>
-        {avatarUrl ? (
-          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatarFallback, { backgroundColor: theme.primary + '20' }]}>
-            <Text style={[styles.avatarLetter, { color: theme.primary }]}>{initials}</Text>
-          </View>
-        )}
+        <Animated.View style={avatarReveal}>
+          {avatarUrl ? (
+            <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatarFallback, { backgroundColor: theme.primary + '20' }]}>
+              <Text style={[styles.avatarLetter, { color: theme.primary }]}>{initials}</Text>
+            </View>
+          )}
+        </Animated.View>
 
-        <Text style={[styles.name, { color: theme.text }]}>{name}</Text>
-        {!!username && (
-          <Text style={[styles.username, { color: theme.subtext }]}>@{username}</Text>
-        )}
+        <Animated.View style={nameReveal}>
+          <Text style={[styles.name, { color: theme.text }]}>{name}</Text>
+          {!!username && (
+            <Text style={[styles.username, { color: theme.subtext }]}>@{username}</Text>
+          )}
+        </Animated.View>
 
         {!!plan && (
-          <View style={[styles.badge, { backgroundColor: theme.primary + '15' }]}>
+          <Animated.View style={[styles.badge, { backgroundColor: theme.primary + '15' }, badgeReveal]}>
+            <View style={styles.dotWrap}>
+              <PulsingDot color={theme.primary} />
+              <View style={[styles.dotCore, { backgroundColor: theme.primary }]} />
+            </View>
             <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 13 }}>{plan}</Text>
-          </View>
+          </Animated.View>
         )}
 
         {!!bio && (
-          <Text style={[styles.bio, { color: theme.text }]}>{bio}</Text>
+          <Animated.View style={bioReveal}>
+            <Text style={[styles.bio, { color: theme.text }]}>{bio}</Text>
+          </Animated.View>
         )}
 
         {!isSelf && (
-          <TouchableOpacity
-            onPress={handleFollowToggle}
-            disabled={loadingFollow}
-            style={[
-              styles.followButton,
-              {
-                backgroundColor: isFollowing ? 'transparent' : theme.primary,
-                borderColor: isFollowing ? theme.border : theme.primary,
-                borderWidth: 1,
-              },
-            ]}
-          >
-            {loadingFollow ? (
-              <ActivityIndicator size="small" color={isFollowing ? theme.subtext : '#FFF'} />
-            ) : (
-              <Text style={[styles.followButtonText, { color: isFollowing ? theme.subtext : '#FFF' }]}>
-                {isFollowing ? t('userProfile.following') : t('userProfile.follow')}
-              </Text>
-            )}
-          </TouchableOpacity>
+          <Animated.View style={followReveal}>
+            <Pressable onPress={handleFollowToggle} disabled={loadingFollow}>
+              <Animated.View
+                style={[
+                  styles.followButton,
+                  {
+                    backgroundColor: isFollowing ? 'transparent' : theme.primary,
+                    borderColor: isFollowing ? theme.border : theme.primary,
+                    borderWidth: 1,
+                    transform: [{ scale: followBounce }],
+                  },
+                ]}
+              >
+                {loadingFollow ? (
+                  <ActivityIndicator size="small" color={isFollowing ? theme.subtext : '#FFF'} />
+                ) : (
+                  <Text style={[styles.followButtonText, { color: isFollowing ? theme.subtext : '#FFF' }]}>
+                    {isFollowing ? t('userProfile.following') : t('userProfile.follow')}
+                  </Text>
+                )}
+              </Animated.View>
+            </Pressable>
+          </Animated.View>
         )}
 
         {/* Stats */}
         {loadingProfile ? (
           <ActivityIndicator style={{ marginTop: 28 }} color={theme.primary} />
         ) : (
-          <View style={[styles.statsContainer, { borderTopColor: theme.border }]}>
+          <Animated.View style={[styles.statsContainer, { borderTopColor: theme.border }, statsReveal]}>
             <View style={styles.statBox}>
               <Text style={[styles.statValue, { color: theme.text }]}>
                 {creator?.total_prompts_created ?? initialUser.total_prompts_created ?? 0}
@@ -373,29 +551,23 @@ export default function UserProfileScreen({ navigation, route }: any) {
                 </Text>
               </View>
             )}
-          </View>
+          </Animated.View>
         )}
       </View>
 
       {/* Tab switcher */}
-      <View style={[styles.tabRow, { borderColor: theme.border }]}>
-        <TouchableOpacity
-          style={[styles.tabButton, activeTab === 'prompts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
-          onPress={() => setActiveTab('prompts')}
-        >
+      <Animated.View style={[styles.tabRow, { borderColor: theme.border }, tabsReveal]}>
+        <Pressable style={[styles.tabButton, activeTab === 'prompts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]} onPress={() => handleTabChange('prompts')}>
           <Text style={{ color: activeTab === 'prompts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
             {t('profile.tabs.prompts', { defaultValue: 'Prompts' })} ({prompts.length})
           </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tabButton, activeTab === 'contexts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
-          onPress={() => setActiveTab('contexts')}
-        >
+        </Pressable>
+        <Pressable style={[styles.tabButton, activeTab === 'contexts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]} onPress={() => handleTabChange('contexts')}>
           <Text style={{ color: activeTab === 'contexts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
             {t('profile.tabs.contexts', { defaultValue: 'Contexts' })} ({contexts.length})
           </Text>
-        </TouchableOpacity>
-      </View>
+        </Pressable>
+      </Animated.View>
     </View>
   );
 
@@ -403,23 +575,59 @@ export default function UserProfileScreen({ navigation, route }: any) {
     return (
       <View style={[styles.centeredContainer, { backgroundColor: theme.background }]}>
         <Text style={{ color: theme.subtext }}>{t('common.error')}</Text>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginTop: 12 }}>
+        <Pressable onPress={() => navigation.goBack()} style={{ marginTop: 12 }}>
           <Text style={{ color: theme.primary, fontWeight: '700' }}>{t('common.back', { defaultValue: 'Back' })}</Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
     );
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      <FlatList
+      {/* Barre sticky, apparaît au scroll (même style que ContextDetailScreen) */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            height: insets.top + 60,
+            backgroundColor: theme.card,
+            opacity: headerOpacity,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: theme.border,
+            zIndex: 5,
+          },
+        ]}
+      />
+      <Animated.View
+        style={[
+          styles.navBar,
+          { paddingTop: insets.top > 0 ? insets.top + 6 : 16, zIndex: 10, opacity: headerOpacity },
+        ]}
+        pointerEvents="box-none"
+      >
+        <Pressable
+          onPress={() => navigation.goBack()}
+          style={[styles.navIconBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}
+        >
+          <Ionicons name="arrow-back" size={20} color={theme.text} />
+        </Pressable>
+        <Text style={[styles.navTitle, { color: theme.text }]} numberOfLines={1}>
+          {name}
+        </Text>
+        <View style={{ width: 38 }} />
+      </Animated.View>
+
+      <Animated.FlatList
         data={currentData}
-        keyExtractor={(item) => item.id}
+        keyExtractor={(item: any) => item.id}
         renderItem={activeTab === 'prompts' ? (renderPromptItem as any) : (renderContextItem as any)}
         ListHeaderComponent={ListHeader}
         contentContainerStyle={{ paddingBottom: 40, paddingHorizontal: 20 }}
         onEndReachedThreshold={0.4}
         onEndReached={activeTab === 'prompts' ? loadMorePrompts : loadMoreContexts}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false })}
+        scrollEventThrottle={16}
         ListEmptyComponent={
           !loadingProfile ? (
             <Text style={[styles.emptyText, { color: theme.subtext }]}>
@@ -437,12 +645,31 @@ export default function UserProfileScreen({ navigation, route }: any) {
 
 const styles = StyleSheet.create({
   centeredContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  navBar: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+  },
+  navIconBtn: {
+    width: 38, height: 38, borderRadius: 19,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  navTitle: { fontSize: 16, fontWeight: '700', flex: 1, textAlign: 'center' },
   avatar: { width: 100, height: 100, borderRadius: 50 },
   avatarFallback: { width: 100, height: 100, borderRadius: 50, justifyContent: 'center', alignItems: 'center' },
   avatarLetter: { fontSize: 36, fontWeight: '800' },
-  name: { fontSize: 22, fontWeight: '800', marginTop: 16 },
-  username: { fontSize: 14, marginTop: 4 },
-  badge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, marginTop: 10 },
+  name: { fontSize: 22, fontWeight: '800', marginTop: 16, textAlign: 'center' },
+  username: { fontSize: 14, marginTop: 4, textAlign: 'center' },
+  badge: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, marginTop: 10,
+  },
+  dotWrap: { width: 8, height: 8, alignItems: 'center', justifyContent: 'center' },
+  dotCore: { width: 6, height: 6, borderRadius: 3 },
   bio: { textAlign: 'center', marginTop: 16, fontSize: 15, paddingHorizontal: 32, lineHeight: 22 },
   followButton: {
     marginTop: 20,

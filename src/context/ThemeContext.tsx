@@ -1,34 +1,160 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
-// 🎨 Palette mise à jour aux couleurs officielles de Copy & Prompt (Version Web)
+// ─────────────────────────────────────────────────────────────────────────────
+// 🎨 Helper : dérive une teinte transparente à partir d'un hex + une opacité (0-1)
+// Évite les suffixes hex "magiques" (`+ '18'`, `+ '1F'`...) éparpillés dans les
+// écrans : `hexAlpha(theme.primary, 0.12)` est explicite et sans erreur.
+// ─────────────────────────────────────────────────────────────────────────────
+export function hexAlpha(hex: string, opacity: number): string {
+  const clamped = Math.round(Math.min(Math.max(opacity, 0), 1) * 255);
+  const alphaHex = clamped.toString(16).padStart(2, '0').toUpperCase();
+  return `${hex}${alphaHex}`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🟧 Rampe orange (identité de marque) — partagée entre les deux modes, seuls
+// les rôles assignés (primary / background / accents) changent selon le thème.
+// ─────────────────────────────────────────────────────────────────────────────
+const orange = {
+  50: '#FFF4E5',
+  100: '#FFE3C2',
+  200: '#FFCB94',
+  300: '#FFB266',
+  400: '#FF9F1C',
+  500: '#FF6B00',
+  600: '#E65F00',
+  700: '#CC5400',
+  800: '#A64300',
+  900: '#802F00',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ⚪ Rampe neutre "froide" pour le mode clair (basée sur #1A1A1A / #555 / #E5E5EA)
+// ─────────────────────────────────────────────────────────────────────────────
+const neutralCool = {
+  50: '#FAFAFA',
+  100: '#F2F2F2',
+  200: '#E5E5EA',
+  300: '#D1D1D6',
+  400: '#A6A6AD',
+  500: '#7A7A80',
+  600: '#555555',
+  700: '#3A3A3C',
+  800: '#242426',
+  900: '#1A1A1A',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🟤 Rampe neutre "chaude" (chocolat/ambre) pour le mode sombre, basée sur les
+// valeurs officielles #120A00 / #221502 / #3D2608 / #A69280
+// ─────────────────────────────────────────────────────────────────────────────
+const neutralWarm = {
+  50: '#FFFFFF',
+  100: '#E8DFD2',
+  200: '#C9BBA8',
+  300: '#A69280',
+  400: '#7D5A2E',
+  500: '#5C3D14',
+  600: '#3D2608',
+  700: '#221502',
+  800: '#1B0F00',
+  900: '#120A00',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🚦 Couleurs sémantiques (feedback), volontairement isolées du reste de la
+// palette de marque. À réserver aux cas fonctionnels réels (erreurs de
+// formulaire, confirmations, alertes) — pas comme accent décoratif.
+// Si tu préfères rester 100% mono-teinte orange, ignore `theme.status.*`
+// et retombe sur `theme.primary` / `theme.text` comme précédemment.
+// ─────────────────────────────────────────────────────────────────────────────
+const status = {
+  success: '#22C55E',
+  warning: '#F5A623',
+  danger: '#E5484D',
+  info: '#3B82F6',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 🎨 Thèmes enrichis
+// ─────────────────────────────────────────────────────────────────────────────
 export const themes = {
   light: {
-    background: '#FF9F1C',      // L'orange vibrant caractéristique du fond web
-    card: '#FFFFFF',            // Les cartes blanches bien nettes pour contraster sur l'orange
-    text: '#1A1A1A',            // Un noir presque pur pour une lisibilité maximale
-    subtext: '#555555',         // Gris foncé pour les descriptions
-    border: '#E5E5EA',          // Bordure fine et claire
-    primary: '#FF6B00',         // L'orange foncé/vif utilisé pour les boutons d'action (comme "Explore")
+    // ── Rôles de base (inchangés, pour compatibilité avec l'existant) ──────
+    background: orange[400],       // Orange vibrant du fond web
+    card: '#FFFFFF',                // Cartes blanches nettes
+    text: neutralCool[900],         // Noir quasi pur
+    subtext: neutralCool[600],      // Gris foncé
+    border: neutralCool[200],       // Bordure fine claire
+    primary: orange[500],           // Orange vif des CTA
+
+    // ── Rôles enrichis ───────────────────────────────────────────────────
+    backgroundAlt: orange[300],        // Variante de fond (headers, hero bands)
+    surface: '#FFFFFF',                // Alias explicite de `card`
+    surfaceElevated: '#FFFFFF',        // Modals / popovers (légère élévation via ombre, pas couleur)
+    divider: neutralCool[100],         // Séparateurs très discrets
+    borderStrong: neutralCool[300],    // Bordure d'emphase (input focus, cartes actives)
+
+    textTertiary: neutralCool[400],    // Placeholders, timestamps, méta discrète
+    textInverse: '#FFFFFF',            // Texte/icônes sur fond `primary`
+
+    primaryDark: orange[700],          // État pressé / hover
+    primaryLight: orange[300],         // Accent clair (icônes actives sur fond clair)
+    primarySoft: hexAlpha(orange[500], 0.12),   // Fond de badge / chip
+    primarySofter: hexAlpha(orange[500], 0.08), // Fond très léger (survol, sélection)
+    onPrimary: '#FFFFFF',              // Alias sémantique de textInverse
+
+    overlay: hexAlpha(neutralCool[900], 0.45), // Fond des modals
+    shadow: 'rgba(26,26,26,0.12)',             // Couleur d'ombre portée
+
+    // Rampe brute, pour les cas avancés (graphiques, dégradés custom, etc.)
+    scale: { orange, neutral: neutralCool },
+    status,
   },
   dark: {
-    background: '#120A00',      // Un noir très profond teinté d'orange (Warm Black) pour rester dans le thème
-    card: '#221502',            // Des cartes légèrement plus claires aux reflets chocolat/ambre
-    text: '#FFFFFF',            // Texte blanc pour le mode sombre
-    subtext: '#A69280',         // Gris chaud texturé pour les descriptions secondaires
-    border: '#3D2608',          // Bordures sombres cuivrées
-    primary: '#FF9F1C',         // L'orange repasse en couleur principale pour briller dans le noir
+    // ── Rôles de base (inchangés) ───────────────────────────────────────
+    background: neutralWarm[900],   // Noir chaud profond
+    card: neutralWarm[700],         // Cartes chocolat/ambre
+    text: '#FFFFFF',
+    subtext: neutralWarm[300],
+    border: neutralWarm[600],
+    primary: orange[400],           // Orange qui brille sur fond sombre
+
+    // ── Rôles enrichis ───────────────────────────────────────────────────
+    backgroundAlt: neutralWarm[800],
+    surface: neutralWarm[700],
+    surfaceElevated: neutralWarm[600],    // Modals légèrement plus clairs que les cartes
+    divider: neutralWarm[600],
+    borderStrong: neutralWarm[500],
+
+    textTertiary: neutralWarm[200],
+    textInverse: neutralWarm[900],        // Texte sur fond `primary` (orange clair → texte sombre lisible)
+
+    primaryDark: orange[600],
+    primaryLight: orange[300],
+    primarySoft: hexAlpha(orange[400], 0.16),
+    primarySofter: hexAlpha(orange[400], 0.10),
+    onPrimary: neutralWarm[900],
+
+    overlay: hexAlpha('#000000', 0.6),
+    shadow: 'rgba(0,0,0,0.5)',
+
+    scale: { orange, neutral: neutralWarm },
+    status,
   },
 };
 
+export type AppTheme = typeof themes.light;
+
 const ThemeContext = createContext({
-  theme: themes.dark, // par défaut
+  theme: themes.dark as AppTheme, // par défaut
   isDarkMode: true,
   toggleTheme: () => {},
 });
 
 export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
-  const systemColorScheme = useColorScheme(); 
+  const systemColorScheme = useColorScheme();
   const [isDarkMode, setIsDarkMode] = useState(systemColorScheme === 'dark');
 
   useEffect(() => {

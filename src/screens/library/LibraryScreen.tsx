@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   ScrollView,
   Modal,
   Animated,
+  Easing,
   LayoutAnimation,
   Platform,
   Image,
@@ -28,6 +29,87 @@ interface UIComponentFolder {
   id: string;
   name: string;
   color: string | null;
+}
+
+// ─── Fade + slide-up reveal (identique aux autres screens) ──────────────────
+function FadeSlideIn({
+  children,
+  delay = 0,
+  distance = 16,
+  style,
+}: {
+  children: React.ReactNode;
+  delay?: number;
+  distance?: number;
+  style?: any;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(distance)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  return (
+    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+// ─── Pressable with spring scale (identique aux autres screens) ─────────────
+function SpringPress({
+  children,
+  onPress,
+  onLongPress,
+  delayLongPress,
+  style,
+  disabled = false,
+}: {
+  children: React.ReactNode;
+  onPress?: () => void;
+  onLongPress?: () => void;
+  delayLongPress?: number;
+  style?: any;
+  disabled?: boolean;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const pressIn = () => {
+    Animated.spring(scale, { toValue: 0.95, useNativeDriver: true, speed: 40, bounciness: 4 }).start();
+  };
+  const pressOut = () => {
+    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 }).start();
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={1}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={delayLongPress}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
+      disabled={disabled}
+    >
+      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
+    </TouchableOpacity>
+  );
 }
 
 export default function LibraryScreen({ navigation }: { navigation: any }) {
@@ -338,53 +420,53 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     setSelectedFolder(folder);
   };
 
-  const renderUserCard = (user: any) => {
+  const renderUserCard = (user: any, index: number = 0) => {
     const name = user.name || user.username || 'User';
     const initials = name.substring(0, 2).toUpperCase();
     const isFollowingUser = followingIds.has(Number(user.id));
 
     return (
-      <TouchableOpacity
-        key={user.id?.toString()}
-        activeOpacity={0.75}
-        onPress={() => navigateToUserProfile(user)}
-        style={{
-          flexDirection: 'row', alignItems: 'center',
-          backgroundColor: theme.card, borderColor: theme.border,
-          borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 10,
-        }}
-      >
-        {user.avatar_url ? (
-          <Image source={{ uri: user.avatar_url }} style={{ width: 44, height: 44, borderRadius: 22 }} />
-        ) : (
-          <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: theme.primary + '20', alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 15 }}>{initials}</Text>
+      <FadeSlideIn key={user.id?.toString()} delay={Math.min(index, 10) * 45} distance={12}>
+        <SpringPress
+          onPress={() => navigateToUserProfile(user)}
+          style={{
+            flexDirection: 'row', alignItems: 'center',
+            backgroundColor: theme.card, borderColor: theme.border,
+            borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 10,
+          }}
+        >
+          {user.avatar_url ? (
+            <Image source={{ uri: user.avatar_url }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+          ) : (
+            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: theme.primary + '20', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 15 }}>{initials}</Text>
+            </View>
+          )}
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{name}</Text>
+            {user.username && (
+              <Text style={{ color: theme.subtext, fontSize: 12, marginTop: 2 }}>@{user.username}</Text>
+            )}
+            {user.bio && (
+              <Text style={{ color: theme.subtext, fontSize: 12, marginTop: 3 }} numberOfLines={1}>{user.bio}</Text>
+            )}
           </View>
-        )}
-        <View style={{ flex: 1, marginLeft: 12 }}>
-          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{name}</Text>
-          {user.username && (
-            <Text style={{ color: theme.subtext, fontSize: 12, marginTop: 2 }}>@{user.username}</Text>
-          )}
-          {user.bio && (
-            <Text style={{ color: theme.subtext, fontSize: 12, marginTop: 3 }} numberOfLines={1}>{user.bio}</Text>
-          )}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {isFollowingUser ? (
-            <View style={{ backgroundColor: theme.primary + '15', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
-              <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>
-                {t('userProfile.following')}
-              </Text>
-            </View>
-          ) : user.plan ? (
-            <View style={{ backgroundColor: theme.primary + '15', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
-              <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>{user.plan}</Text>
-            </View>
-          ) : null}
-          <Ionicons name="chevron-forward" size={16} color={theme.subtext} />
-        </View>
-      </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {isFollowingUser ? (
+              <View style={{ backgroundColor: theme.primary + '15', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>
+                  {t('userProfile.following')}
+                </Text>
+              </View>
+            ) : user.plan ? (
+              <View style={{ backgroundColor: theme.primary + '15', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 }}>
+                <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700' }}>{user.plan}</Text>
+              </View>
+            ) : null}
+            <Ionicons name="chevron-forward" size={16} color={theme.subtext} />
+          </View>
+        </SpringPress>
+      </FadeSlideIn>
     );
   };
 
@@ -395,36 +477,40 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
     <View className="flex-1" style={{ backgroundColor: theme.background, paddingTop: insets.top + 10 }}>
 
       {/* Header */}
-      <View className="flex-row justify-between items-center px-5 mb-2">
-        <TouchableOpacity onPress={() => navigation.goBack()} className="p-2">
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </TouchableOpacity>
-        <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('library.title')}</Text>
-        <View className="w-8" />
-      </View>
+      <FadeSlideIn delay={0} distance={-8}>
+        <View className="flex-row justify-between items-center px-5 mb-2">
+          <SpringPress onPress={() => navigation.goBack()} style={{ padding: 8 }}>
+            <Ionicons name="arrow-back" size={24} color={theme.text} />
+          </SpringPress>
+          <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('library.title')}</Text>
+          <View className="w-8" />
+        </View>
+      </FadeSlideIn>
 
       {/* Tabs */}
-      <View className="flex-row px-3 mb-3" style={{ borderBottomWidth: 1, borderBottomColor: theme.border }}>
-        {(['created', 'saved', 'followers', 'following'] as TabType[]).map((tab) => {
-          const isSelected = activeTab === tab;
-          return (
-            <TouchableOpacity
-              key={tab}
-              onPress={() => setActiveTab(tab)}
-              className="flex-1 items-center py-2"
-              style={isSelected ? { borderBottomWidth: 2, borderBottomColor: theme.primary } : { borderBottomWidth: 2, borderBottomColor: 'transparent' }}
-            >
-              <Text className="text-sm font-semibold" style={{ color: isSelected ? theme.primary : theme.subtext }}>
-                {t(`library.tabs.${tab}`)} ({counts[tab] ?? 0})
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <FadeSlideIn delay={50}>
+        <View className="flex-row px-3 mb-3" style={{ borderBottomWidth: 1, borderBottomColor: theme.border }}>
+          {(['created', 'saved', 'followers', 'following'] as TabType[]).map((tab) => {
+            const isSelected = activeTab === tab;
+            return (
+              <TouchableOpacity
+                key={tab}
+                onPress={() => setActiveTab(tab)}
+                className="flex-1 items-center py-2"
+                style={isSelected ? { borderBottomWidth: 2, borderBottomColor: theme.primary } : { borderBottomWidth: 2, borderBottomColor: 'transparent' }}
+              >
+                <Text className="text-sm font-semibold" style={{ color: isSelected ? theme.primary : theme.subtext }}>
+                  {t(`library.tabs.${tab}`)} ({counts[tab] ?? 0})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </FadeSlideIn>
 
       {/* Folders Carousel */}
       {!isSocialTab && (
-        <View className="mb-3">
+        <FadeSlideIn delay={100} style={{ marginBottom: 12 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20 }}>
             <Animated.View style={{ transform: [{ scale: selectedFolder.id === 'all' ? 1.04 : 1 }], marginRight: 8 }}>
               <TouchableOpacity onPress={() => selectFolder({ id: 'all', name: 'All prompts', color: null })} className="flex-row items-center px-4 py-2 rounded-full" style={{ backgroundColor: selectedFolder.id === 'all' ? theme.primary : theme.card, borderWidth: 1, borderColor: selectedFolder.id === 'all' ? theme.primary : theme.border }}>
@@ -452,29 +538,31 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
               </TouchableOpacity>
             </Animated.View>
           </ScrollView>
-        </View>
+        </FadeSlideIn>
       )}
 
       {/* Search */}
       {!isSocialTab && (
-        <View className="flex-row items-center rounded-lg px-3 h-10 mx-5 mb-4" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
-          <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
-          <TextInput placeholder={t('library.search')} placeholderTextColor={theme.subtext} className="flex-1 text-sm" style={{ color: theme.text }} value={searchQuery} onChangeText={setSearchQuery} />
-        </View>
+        <FadeSlideIn delay={150}>
+          <View className="flex-row items-center rounded-lg px-3 h-10 mx-5 mb-4" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
+            <Ionicons name="search-outline" size={18} color={theme.subtext} style={{ marginRight: 8 }} />
+            <TextInput placeholder={t('library.search')} placeholderTextColor={theme.subtext} className="flex-1 text-sm" style={{ color: theme.text }} value={searchQuery} onChangeText={setSearchQuery} />
+          </View>
+        </FadeSlideIn>
       )}
 
       {/* Social tabs */}
       {isSocialTab ? (
         socialList.length === 0 ? (
-          <View className="flex-1 justify-center items-center px-10">
+          <FadeSlideIn delay={80} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
             <Ionicons name="people-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
             <Text className="text-sm mt-2 text-center" style={{ color: theme.subtext }}>
               {activeTab === 'followers' ? t('library.noFollowers') : t('library.noFollowing')}
             </Text>
-          </View>
+          </FadeSlideIn>
         ) : (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 20 }}>
-            {socialList.map(user => renderUserCard(user))}
+            {socialList.map((user, index) => renderUserCard(user, index))}
           </ScrollView>
         )
       ) : (
@@ -483,71 +571,75 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
             <ActivityIndicator size="large" color={theme.primary} />
           </View>
         ) : filteredPrompts.length === 0 ? (
-          <View className="flex-1 justify-center items-center px-10">
+          <FadeSlideIn delay={80} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
             <Ionicons name="folder-open-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
             <Text className="text-sm mt-2 text-center" style={{ color: theme.subtext }}>{t('library.empty')}</Text>
-          </View>
+          </FadeSlideIn>
         ) : (
           <View className="flex-1 px-5">
-            <Animated.View style={{ opacity: listAnim, transform: [{ translateY: listAnim.interpolate({ inputRange: [0,1], outputRange: [8,0] }) }] }}>
-              <FlatList
-                data={filteredPrompts}
-                keyExtractor={(item, index) => {
-                  const promptData = item.prompt || item;
-                  return promptData.id ? promptData.id.toString() : index.toString();
-                }}
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
-                renderItem={({ item }) => {
-                  const promptData = (activeTab === 'saved' && item.prompt) ? item.prompt : item;
-                  const displayTitle = promptData.title || t('library.untitled');
-                  const displayBody = promptData.content || '';
-                  const categoryTag = promptData.category || t('library.general');
-                  const authorName = promptData.author?.name || t('common.anonymous');
-                  const averageRating = promptData.average_rating ?? '0.0';
+            <FlatList
+              data={filteredPrompts}
+              keyExtractor={(item, index) => {
+                const promptData = item.prompt || item;
+                return promptData.id ? promptData.id.toString() : index.toString();
+              }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}
+              renderItem={({ item, index }) => {
+                const promptData = (activeTab === 'saved' && item.prompt) ? item.prompt : item;
+                const displayTitle = promptData.title || t('library.untitled');
+                const displayBody = promptData.content || '';
+                const categoryTag = promptData.category || t('library.general');
+                const authorName = promptData.author?.name || t('common.anonymous');
+                const averageRating = promptData.average_rating ?? '0.0';
 
-                  return (
-                    <TouchableOpacity activeOpacity={0.85} onPress={() => handleViewDetails(item)} className="rounded-xl border mb-3 overflow-hidden" style={{ backgroundColor: theme.card, borderColor: theme.border }}>
-                      <Animated.View className="p-4" style={{ transform: [{ translateY: listAnim.interpolate({ inputRange: [0,1], outputRange: [6,0] }) }] }}>
-                        <View className="flex-row justify-between items-center mb-1">
-                          <View className="flex-1 pr-2">
-                            <Text className="text-base font-bold" numberOfLines={1} style={{ color: theme.text }}>{displayTitle}</Text>
-                            <Text className="text-xs mt-1" style={{ color: theme.subtext }}>{t('library.byAuthor', { author: authorName })}</Text>
-                          </View>
-                          <TouchableOpacity className="p-1" onPress={() => handlePromptOptions(item)}>
-                            <Ionicons name="ellipsis-vertical" size={18} color={theme.subtext} />
-                          </TouchableOpacity>
+                return (
+                  <FadeSlideIn delay={Math.min(index, 10) * 45} distance={12} style={{ marginBottom: 12 }}>
+                    <SpringPress
+                      onPress={() => handleViewDetails(item)}
+                      style={[
+                        { borderRadius: 16, borderWidth: 1, overflow: 'hidden', padding: 16 },
+                        { backgroundColor: theme.card, borderColor: theme.border },
+                      ]}
+                    >
+                      <View className="flex-row justify-between items-center mb-1">
+                        <View className="flex-1 pr-2">
+                          <Text className="text-base font-bold" numberOfLines={1} style={{ color: theme.text }}>{displayTitle}</Text>
+                          <Text className="text-xs mt-1" style={{ color: theme.subtext }}>{t('library.byAuthor', { author: authorName })}</Text>
                         </View>
+                        <TouchableOpacity className="p-1" onPress={() => handlePromptOptions(item)}>
+                          <Ionicons name="ellipsis-vertical" size={18} color={theme.subtext} />
+                        </TouchableOpacity>
+                      </View>
 
-                        <Text className="text-sm leading-5 mb-2" numberOfLines={3} style={{ color: theme.subtext }}>{displayBody}</Text>
+                      <Text className="text-sm leading-5 mb-2" numberOfLines={3} style={{ color: theme.subtext }}>{displayBody}</Text>
 
-                        <View className="flex-row flex-wrap mb-3">
-                          {promptData.tags && promptData.tags.length > 0 ? (
-                            promptData.tags.slice(0, 3).map((tag: string, idx: number) => (
-                              <View key={idx} className="px-2 py-1 rounded mr-2 mb-2" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
-                                <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{tag}</Text>
-                              </View>
-                            ))
-                          ) : (
-                            <View className="px-2 py-1 rounded" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
-                              <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{categoryTag.toLowerCase()}</Text>
+                      <View className="flex-row flex-wrap mb-3">
+                        {promptData.tags && promptData.tags.length > 0 ? (
+                          promptData.tags.slice(0, 3).map((tag: string, idx: number) => (
+                            <View key={idx} className="px-2 py-1 rounded mr-2 mb-2" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                              <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{tag}</Text>
                             </View>
-                          )}
-                        </View>
-
-                        <View className="flex-row justify-between items-center pt-2 mt-1" style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
-                          <Text className="text-xs font-semibold" style={{ color: theme.primary }}>{t('library.viewDetails')}</Text>
-                          <View className="flex-row items-center">
-                            <Ionicons name="star" size={12} color="#FFB800" />
-                            <Text className="text-xs font-semibold ml-1" style={{ color: theme.text }}>{averageRating}</Text>
+                          ))
+                        ) : (
+                          <View className="px-2 py-1 rounded" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                            <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{categoryTag.toLowerCase()}</Text>
                           </View>
+                        )}
+                      </View>
+
+                      <View className="flex-row justify-between items-center pt-2 mt-1" style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+                        <Text className="text-xs font-semibold" style={{ color: theme.primary }}>{t('library.viewDetails')}</Text>
+                        <View className="flex-row items-center">
+                          <Ionicons name="star" size={12} color="#FFB800" />
+                          <Text className="text-xs font-semibold ml-1" style={{ color: theme.text }}>{averageRating}</Text>
                         </View>
-                      </Animated.View>
-                    </TouchableOpacity>
-                  );
-                }}
-              />
-            </Animated.View>
+                      </View>
+                    </SpringPress>
+                  </FadeSlideIn>
+                );
+              }}
+            />
           </View>
         )
       )}

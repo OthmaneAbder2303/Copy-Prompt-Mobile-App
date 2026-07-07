@@ -840,7 +840,7 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
   // ── Navigation vers ContextDetailScreen depuis l'onglet Historique ───────────
   // CreatedContexts est déjà typé Persona[] (forme exacte attendue par ContextDetailScreen).
   const handleOwnContextPress = (item: Persona) => {
-    navigation.navigate('ContextDetail', { context: item });
+    navigation.navigate('ContextDetail', { context: item, isOwner: true });
   };
 
   const xpPct = (promptsCount % 5) * 20;

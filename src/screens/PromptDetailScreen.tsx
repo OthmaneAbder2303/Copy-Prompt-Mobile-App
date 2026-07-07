@@ -24,18 +24,20 @@ import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import '../../global.css';
 
-// ─── Animated section wrapper ────────────────────────────────────────────────
+// ─── Fade + slide-up reveal (identique à ContextDetailScreen) ───────────────
 function FadeSlideIn({
   children,
   delay = 0,
+  distance = 18,
   style,
 }: {
   children: React.ReactNode;
   delay?: number;
+  distance?: number;
   style?: any;
 }) {
   const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(18)).current;
+  const translateY = useRef(new Animated.Value(distance)).current;
 
   useEffect(() => {
     Animated.parallel([
@@ -63,7 +65,7 @@ function FadeSlideIn({
   );
 }
 
-// ─── Pressable with spring scale ─────────────────────────────────────────────
+// ─── Pressable with spring scale (identique à ContextDetailScreen) ──────────
 function SpringPress({
   children,
   onPress,
@@ -81,9 +83,9 @@ function SpringPress({
 
   const pressIn = () => {
     Animated.spring(scale, {
-      toValue: 0.95,
+      toValue: 0.94,
       useNativeDriver: true,
-      speed: 50,
+      speed: 40,
       bounciness: 4,
     }).start();
   };
@@ -93,7 +95,7 @@ function SpringPress({
       toValue: 1,
       useNativeDriver: true,
       speed: 30,
-      bounciness: 8,
+      bounciness: 10,
     }).start();
   };
 
@@ -109,6 +111,37 @@ function SpringPress({
         {children}
       </Animated.View>
     </TouchableOpacity>
+  );
+}
+
+// ─── Pulsing ring derrière un point (identique à ContextDetailScreen) ───────
+function PulsingDot({ color }: { color: string }) {
+  const pulse = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 1400, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    ).start();
+  }, []);
+
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
+  const opacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] });
+
+  return (
+    <Animated.View
+      style={{
+        position: 'absolute',
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: color,
+        transform: [{ scale }],
+        opacity,
+      }}
+    />
   );
 }
 
@@ -199,45 +232,6 @@ function CommentCard({
   );
 }
 
-// ─── Bottom action row (auto-centers when only one button is present) ───────
-function BottomActionRow({ children }: { children: React.ReactNode }) {
-  const count = React.Children.toArray(children).filter(Boolean).length;
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(6)).current;
-
-  useEffect(() => {
-    opacity.setValue(0);
-    translateY.setValue(6);
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 240,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-    // Re-run the entrance animation whenever the button count changes
-    // (e.g. publish <-> unpublish toggling between 1 and 2 visible actions)
-  }, [count]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.bottomRow,
-        { opacity, transform: [{ translateY }] },
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
-}
-
 // ─── Main screen ──────────────────────────────────────────────────────────────
 export default function PromptDetailScreen({ route, navigation }: { route: any; navigation: any }) {
   const promptData: ExplorePrompt = route.params.promptItem;
@@ -279,13 +273,15 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
   const [editTags, setEditTags] = useState<string[]>(promptData.tags ?? []);
   const [tagInput, setTagInput] = useState('');
 
-  // Scroll-driven top bar opacity
+  // Scroll-driven top bar opacity (même comportement que ContextDetailScreen)
   const scrollY = useRef(new Animated.Value(0)).current;
   const topBarBg = scrollY.interpolate({
-    inputRange: [0, 60],
-    outputRange: [0, 1],
+    inputRange: [0, 60, 100],
+    outputRange: [0, 0, 1],
     extrapolate: 'clamp',
   });
+
+  const saveBounce = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     const fetchComments = async () => {
@@ -484,6 +480,10 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         // not saved yet -> save it. savePromptToLibrary resolves with the new saved-prompt id.
         const newSavedId = await ApiService.savePromptToLibrary(promptId, null);
         setSavedPromptId(newSavedId ?? null);
+        Animated.sequence([
+          Animated.spring(saveBounce, { toValue: 1.18, useNativeDriver: true, speed: 40, bounciness: 12 }),
+          Animated.spring(saveBounce, { toValue: 1, useNativeDriver: true, speed: 20, bounciness: 8 }),
+        ]).start();
         Alert.alert(t('common.success'), t('promptDetail.savedToLibrary'));
       }
     } catch (err: any) {
@@ -608,22 +608,42 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.background }}>
-      {/* ── Scroll-reactive top bar ── */}
+      {/* Wash ambiant, construit uniquement à partir de theme.primary (identique à ContextDetailScreen) */}
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: -60,
+          left: -40,
+          right: -40,
+          height: 260,
+          backgroundColor: `${theme.primary}1A`,
+          borderBottomLeftRadius: 200,
+          borderBottomRightRadius: 200,
+        }}
+      />
+
+      {/* ── Scroll-reactive top bar background ── */}
       <Animated.View
+        pointerEvents="none"
         style={[
-          styles.topBar,
+          StyleSheet.absoluteFill,
           {
-            paddingTop: insets.top,
-            backgroundColor: theme.background,
+            height: insets.top + 60,
+            backgroundColor: theme.card,
             opacity: topBarBg,
+            borderBottomWidth: StyleSheet.hairlineWidth,
             borderBottomColor: theme.border,
+            zIndex: 10,
           },
         ]}
-        pointerEvents="none"
       />
       <View style={[styles.topBarContent, { paddingTop: insets.top }]}>
-        <SpringPress onPress={() => navigation.goBack()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={22} color={theme.text} />
+        <SpringPress
+          onPress={() => navigation.goBack()}
+          style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}
+        >
+          <Ionicons name="arrow-back" size={20} color={theme.text} />
         </SpringPress>
 
         <Animated.Text
@@ -637,19 +657,23 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           {isOwner && (
             <SpringPress
               onPress={ownerActionLoading ? undefined : showOwnerMenu}
-              style={styles.iconBtn}
+              style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}
               disabled={ownerActionLoading}
             >
               {ownerActionLoading
                 ? <ActivityIndicator size="small" color={theme.text} />
-                : <Ionicons name="ellipsis-vertical" size={20} color={theme.text} />
+                : <Ionicons name="ellipsis-vertical" size={18} color={theme.text} />
               }
             </SpringPress>
           )}
-          <SpringPress onPress={handleReportPress} style={styles.iconBtn} disabled={checkingReport}>
+          <SpringPress
+            onPress={handleReportPress}
+            style={[styles.iconBtn, { backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1 }]}
+            disabled={checkingReport}
+          >
             {checkingReport
               ? <ActivityIndicator size="small" color="#FF3B30" />
-              : <Ionicons name="flag-outline" size={20} color="#FF3B30" />}
+              : <Ionicons name="flag-outline" size={18} color="#FF3B30" />}
           </SpringPress>
         </View>
       </View>
@@ -658,16 +682,34 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
       <Animated.ScrollView
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
+          { useNativeDriver: false }
         )}
         scrollEventThrottle={16}
         contentContainerStyle={{
           paddingTop: insets.top + 52,
           paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 24,
+          paddingBottom: insets.bottom + 30,
         }}
         showsVerticalScrollIndicator={false}
       >
+        {/* Statut de publication */}
+        <FadeSlideIn delay={20} distance={10}>
+          <View
+            style={[
+              styles.badge,
+              { backgroundColor: isPublished ? `${theme.primary}1F` : theme.subtext + '15', alignSelf: 'flex-start', marginBottom: 10 },
+            ]}
+          >
+            <View style={styles.dotWrap}>
+              {isPublished && <PulsingDot color={theme.primary} />}
+              <View style={[styles.dotCore, { backgroundColor: isPublished ? theme.primary : theme.subtext }]} />
+            </View>
+            <Text style={[styles.badgeStatusText, { color: isPublished ? theme.primary : theme.subtext }]}>
+              {isPublished ? t('promptDetail.published') : t('promptDetail.unpublished')}
+            </Text>
+          </View>
+        </FadeSlideIn>
+
         {/* Title block */}
         <FadeSlideIn delay={60}>
           <Text style={[styles.title, { color: theme.text }]}>
@@ -707,13 +749,13 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                   {promptData.author?.name || 'Anonymous'}
                 </Text>
                 <View style={styles.badgeRow}>
-                  <View style={[styles.badge, { backgroundColor: theme.primary + '18' }]}>
-                    <Text style={[styles.badgeText, { color: theme.primary }]}>
+                  <View style={[styles.authorBadge, { backgroundColor: theme.primary + '18' }]}>
+                    <Text style={[styles.authorBadgeText, { color: theme.primary }]}>
                       {promptData.author?.plan || 'FREE'}
                     </Text>
                   </View>
-                  <View style={[styles.badge, { backgroundColor: '#FFB80018' }]}>
-                    <Text style={[styles.badgeText, { color: '#FFB800' }]}>
+                  <View style={[styles.authorBadge, { backgroundColor: '#FFB80018' }]}>
+                    <Text style={[styles.authorBadgeText, { color: '#FFB800' }]}>
                       {promptData.author?.badge || 'Newbie'}
                     </Text>
                   </View>
@@ -782,9 +824,12 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
         {/* Content */}
         <FadeSlideIn delay={320}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
-              {t('promptDetail.promptContent')}
-            </Text>
+            <View style={styles.labelRow}>
+              <View style={[styles.labelBar, { backgroundColor: theme.primary }]} />
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                {t('promptDetail.promptContent')}
+              </Text>
+            </View>
             <SpringPress onPress={handleCopyContent}>
               <View style={[styles.copyBadgeButton, { backgroundColor: theme.primary }]}>
                 <Ionicons name="copy" size={13} color="#FFF" style={{ marginRight: 4 }} />
@@ -879,19 +924,45 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
           </View>
         </FadeSlideIn>
 
-        {/* ── Action row: now part of the normal scroll flow, shown only when scrolled to the bottom ── */}
-        <View style={[styles.inlineActionWrapper, { borderTopColor: theme.border }]}>
-          {isOwner ? (
-            <BottomActionRow>
-              <SpringPress
-                onPress={ownerActionLoading ? undefined : (isPublished ? handleUnpublish : handleRepublish)}
-                disabled={ownerActionLoading}
+        {/* ── Action bar : fait partie du scroll, même background que le screen ── */}
+        <FadeSlideIn delay={40}>
+          <View
+            style={[
+              styles.actionsInline,
+              { borderTopColor: theme.border },
+              !isOwner && { justifyContent: 'center' },
+            ]}
+          >
+            {isOwner ? (
+          <>
+            <SpringPress
+              onPress={ownerActionLoading ? undefined : handleUpdate}
+              disabled={ownerActionLoading}
+              style={[styles.bottomBtn, { flex: 1, borderColor: theme.border }]}
+            >
+              <Ionicons name="create-outline" size={16} color={theme.text} />
+              <Text
+                style={[styles.bottomBtnText, { color: theme.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
+                {t('promptDetail.updatePrompt')}
+              </Text>
+            </SpringPress>
+
+            <SpringPress
+              onPress={ownerActionLoading ? undefined : (isPublished ? handleUnpublish : handleRepublish)}
+              disabled={ownerActionLoading}
+              style={{ flex: 1.3 }}
+            >
+              <View
                 style={[
-                  styles.bottomPill,
+                  styles.bottomBtnPrimary,
                   {
                     backgroundColor: isPublished ? 'transparent' : theme.primary,
-                    borderWidth: 1,
-                    borderColor: isPublished ? '#FF3B30' : theme.primary,
+                    borderWidth: isPublished ? 1.5 : 0,
+                    borderColor: '#FF3B30',
                   },
                 ]}
               >
@@ -901,62 +972,62 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
                   <>
                     <Ionicons
                       name={isPublished ? 'eye-off-outline' : 'earth-outline'}
-                      size={13}
+                      size={16}
                       color={isPublished ? '#FF3B30' : '#FFF'}
                     />
-                    <Text style={[styles.bottomPillText, { color: isPublished ? '#FF3B30' : '#FFF' }]}>
+                    <Text
+                      style={[styles.bottomBtnPrimaryText, { color: isPublished ? '#FF3B30' : '#FFF' }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                    >
                       {isPublished ? t('promptDetail.unpublishCommunity') : t('promptDetail.publishCommunity')}
                     </Text>
                   </>
                 )}
-              </SpringPress>
-
-              <SpringPress
-                onPress={ownerActionLoading ? undefined : handleUpdate}
-                disabled={ownerActionLoading}
-                style={[styles.bottomPill, { borderWidth: 1, borderColor: theme.border }]}
-              >
-                <Ionicons name="create-outline" size={13} color={theme.text} />
-                <Text style={[styles.bottomPillText, { color: theme.text }]}>
-                  {t('promptDetail.updatePrompt')}
-                </Text>
-              </SpringPress>
-            </BottomActionRow>
-          ) : (
-            <BottomActionRow>
-              <SpringPress
-                onPress={handleSavePrivately}
-                disabled={saving || checkingSaved}
-                style={[
-                  styles.bottomPill,
-                  savedPromptId
-                    ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#FF3B30' }
-                    : { backgroundColor: theme.primary },
-                ]}
-              >
-                {saving || checkingSaved ? (
-                  <ActivityIndicator size="small" color={savedPromptId ? '#FF3B30' : '#FFF'} />
-                ) : (
-                  <>
-                    <Ionicons
-                      name={savedPromptId ? 'bookmark' : 'bookmark-outline'}
-                      size={13}
-                      color={savedPromptId ? '#FF3B30' : '#FFF'}
-                    />
-                    <Text
-                      style={[
-                        styles.bottomPillText,
-                        { color: savedPromptId ? '#FF3B30' : '#FFF' },
-                      ]}
-                    >
-                      {savedPromptId ? t('promptDetail.unsave') : t('promptDetail.savePrivately')}
-                    </Text>
-                  </>
-                )}
-              </SpringPress>
-            </BottomActionRow>
-          )}
-        </View>
+              </View>
+            </SpringPress>
+          </>
+        ) : (
+          <SpringPress
+            onPress={handleSavePrivately}
+            disabled={saving || checkingSaved}
+            style={{ width: '70%', minWidth: 220 }}
+          >
+            <Animated.View
+              style={[
+                styles.bottomBtnPrimary,
+                savedPromptId
+                  ? { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#FF3B30' }
+                  : { backgroundColor: theme.primary },
+                { transform: [{ scale: saveBounce }] },
+              ]}
+            >
+              {saving || checkingSaved ? (
+                <ActivityIndicator size="small" color={savedPromptId ? '#FF3B30' : '#FFF'} />
+              ) : (
+                <>
+                  <Ionicons
+                    name={savedPromptId ? 'bookmark' : 'bookmark-outline'}
+                    size={18}
+                    color={savedPromptId ? '#FF3B30' : '#FFF'}
+                  />
+                  <Text
+                    style={[
+                      styles.bottomBtnPrimaryText,
+                      { color: savedPromptId ? '#FF3B30' : '#FFF' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {savedPromptId ? t('promptDetail.unsave') : t('promptDetail.savePrivately')}
+                  </Text>
+                </>
+              )}
+            </Animated.View>
+          </SpringPress>
+            )}
+          </View>
+        </FadeSlideIn>
       </Animated.ScrollView>
 
       {/* ── Report Modal ── */}
@@ -1238,13 +1309,6 @@ export default function PromptDetailScreen({ route, navigation }: { route: any; 
 
 const styles = StyleSheet.create({
   // Top bar
-  topBar: {
-    position: 'absolute',
-    top: 0, left: 0, right: 0,
-    height: 96,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    zIndex: 10,
-  },
   topBarContent: {
     position: 'absolute',
     top: 0, left: 0, right: 0,
@@ -1261,7 +1325,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginHorizontal: 8,
   },
-  topBarRight: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  topBarRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
     width: 38,
     height: 38,
@@ -1269,30 +1333,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  // Bottom action bar
-  inlineActionWrapper: {
-    marginTop: 24,
-    paddingTop: 18,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  // Status badge (avec pulsing dot, identique au badge catégorie de ContextDetailScreen)
+  badge: {
+    flexDirection: 'row', alignItems: 'center', gap: 7,
+    borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
   },
-  bottomRow: {
+  dotWrap: { width: 8, height: 8, alignItems: 'center', justifyContent: 'center' },
+  dotCore: { width: 6, height: 6, borderRadius: 3 },
+  badgeStatusText: { fontSize: 12, fontWeight: '700' },
+
+  // Action bar : fait partie du scroll, même background que le screen (transparent)
+  actionsInline: {
     flexDirection: 'row',
-    justifyContent: 'center',
     gap: 10,
+    marginTop: 8,
+    paddingTop: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    backgroundColor: 'transparent',
   },
-  bottomRowCentered: {
-    justifyContent: 'center',
+  bottomBtn: {
+    height: 48, borderRadius: 24, borderWidth: 1.5,
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
+    paddingHorizontal: 10,
   },
-  bottomPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: 20,
-    paddingHorizontal: 16,
+  bottomBtnText: { fontSize: 13, fontWeight: '700' },
+  bottomBtnPrimary: {
+    height: 48, borderRadius: 24,
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
+    paddingHorizontal: 10,
   },
-  bottomPillText: { fontSize: 13, fontWeight: '600' },
+  bottomBtnPrimaryText: { fontSize: 13, fontWeight: '700' },
 
   // Content
   title: { fontSize: 22, fontWeight: '800', marginBottom: 6 },
@@ -1318,8 +1388,8 @@ const styles = StyleSheet.create({
   authorAvatarLetter: { fontSize: 16, fontWeight: '800', color: '#FFF' },
   authorName: { fontSize: 14, fontWeight: '700', marginBottom: 5 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeText: { fontSize: 11, fontWeight: '700' },
+  authorBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  authorBadgeText: { fontSize: 11, fontWeight: '700' },
   levelText: { fontSize: 11 },
   authorStats: {
     flexDirection: 'row',
@@ -1357,6 +1427,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
+  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  labelBar: { width: 3, height: 12, borderRadius: 2 },
   sectionTitle: { fontSize: 15, fontWeight: '700' },
   copyBadgeButton: {
     flexDirection: 'row',
