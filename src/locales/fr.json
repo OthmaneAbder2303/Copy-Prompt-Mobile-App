@@ -2,6 +2,7 @@
   "common": {
     "cancel": "Annuler",
     "confirm": "Confirmer",
+    "next": "Suivant",
     "delete": "Supprimer",
     "edit": "Modifier",
     "save": "Enregistrer",
@@ -559,6 +560,7 @@
     "androidSubtitle": "Activez la méthode de saisie pour transformer vos idées brutes en prompts experts dans vos apps IA.",
     "openIos": "Ouvrir les réglages iOS",
     "openSettings": "Ouvrir les réglages",
+    "skip": "Passer",
     "done": "Terminé ! Aller au studio",
     "iosSteps": [
       { "title": "Bienvenue !", "description": "Touchez Continuer pour commencer à configurer votre nouvel outil." },

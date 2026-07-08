@@ -4,6 +4,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import { Card } from '../../components/ui';
+import { FadeSlideIn } from '../../components/motion';
 import '../../../global.css';
 
 export default function ReleaseNotesScreen({ navigation }: { navigation: any }) {
@@ -29,14 +31,15 @@ export default function ReleaseNotesScreen({ navigation }: { navigation: any }) 
         <View className="w-8" />
       </View>
 
-      <Text className="px-5 text-sm mb-4" style={{ color: theme.subtext }}>{t('releaseNotes.subtitle')}</Text>
+      <Text className="px-5 text-sm mb-4" style={{ color: theme.subtext, lineHeight: 20 }}>{t('releaseNotes.subtitle')}</Text>
 
       <View className="px-5 pb-10">
-        {logs.map((log) => (
-          <View key={log.version} className="rounded-md p-4 mb-4" style={{ backgroundColor: theme.card, borderLeftWidth: 4, borderLeftColor: theme.primary, borderColor: theme.border }}>
+        {logs.map((log, index) => (
+          <FadeSlideIn key={log.version} delay={Math.min(index, 8) * 55} style={{ marginBottom: theme.spacing.lg }}>
+          <Card contentStyle={{ padding: theme.spacing.lg }} style={{ borderLeftWidth: 4, borderLeftColor: theme.primary }}>
             <View className="flex-row justify-between items-center mb-2">
-              <Text className="font-bold" style={{ color: theme.text }}>{log.version}</Text>
-              <Text className="text-xs" style={{ color: theme.subtext }}>{log.date}</Text>
+              <Text className="font-bold" style={{ color: theme.primary }}>{log.version}</Text>
+              <Text className="text-xs" style={{ color: theme.textSecondary }}>{log.date}</Text>
             </View>
 
             <Text className="text-base font-semibold mb-2" style={{ color: theme.text }}>{log.title}</Text>
@@ -49,11 +52,12 @@ export default function ReleaseNotesScreen({ navigation }: { navigation: any }) 
               <View key={idx} className="mt-2">
                 <Text className="font-bold mb-1" style={{ color: theme.text }}>{sec.heading}</Text>
                 {sec.items.map((it: string, j: number) => (
-                  <Text key={j} className="mb-1" style={{ color: theme.subtext }}>• {it}</Text>
+                  <Text key={j} className="mb-1" style={{ color: theme.subtext, lineHeight: 20 }}>• {it}</Text>
                 ))}
               </View>
             ))}
-          </View>
+          </Card>
+          </FadeSlideIn>
         ))}
       </View>
     </ScrollView>

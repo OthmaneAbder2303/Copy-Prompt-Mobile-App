@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   StyleSheet,
   View,
@@ -9,10 +9,7 @@ import {
   Platform,
   Alert,
   Share,
-  ActivityIndicator,
   Image,
-  Animated,
-  Easing,
 } from 'react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +19,8 @@ import ApiService from '../../services/ApiService';
 import { ExplorePrompt, ExplorePromptAuthor, Persona } from '../../types';
 import { useTranslation } from 'react-i18next';
 import FilterBottomSheet, { DiscoverFilters, FilterTab } from './FilterBottomSheet';
+import { EmptyState, SkeletonLoader } from '../../components/ui';
+import { FadeSlideIn, SpringPress } from '../../components/motion';
 
 const PER_PAGE = 100;
 const RAIL_SIZE = 10;
@@ -36,81 +35,6 @@ const DEFAULT_FILTERS: DiscoverFilters = {
 };
 
 const HORIZONTAL_CARD_WIDTH = 260;
-
-// ─── Fade + slide-up reveal (identique aux autres screens) ──────────────────
-function FadeSlideIn({
-  children,
-  delay = 0,
-  distance = 18,
-  style,
-}: {
-  children: React.ReactNode;
-  delay?: number;
-  distance?: number;
-  style?: any;
-}) {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(distance)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 420,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 420,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, []);
-
-  return (
-    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
-      {children}
-    </Animated.View>
-  );
-}
-
-// ─── Pressable with spring scale (identique aux autres screens) ─────────────
-function SpringPress({
-  children,
-  onPress,
-  style,
-  disabled = false,
-}: {
-  children: React.ReactNode;
-  onPress?: () => void;
-  style?: any;
-  disabled?: boolean;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const pressIn = () => {
-    Animated.spring(scale, { toValue: 0.95, useNativeDriver: true, speed: 40, bounciness: 4 }).start();
-  };
-  const pressOut = () => {
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 }).start();
-  };
-
-  return (
-    <TouchableOpacity
-      activeOpacity={1}
-      onPress={onPress}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
-      disabled={disabled}
-    >
-      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
-    </TouchableOpacity>
-  );
-}
 
 export default function DiscoverScreen({ navigation }: { navigation: any }) {
   const { theme } = useTheme();
@@ -607,7 +531,11 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
             {renderSearchBar(true, false)}
           </FadeSlideIn>
 
-          {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 30 }} />}
+          {loading && (
+            <View style={{ marginVertical: 24 }}>
+              <SkeletonLoader rows={3} height={112} />
+            </View>
+          )}
 
           {!loading && topUsers.length > 0 && (
             <FadeSlideIn delay={120} style={{ marginBottom: 28 }}>
@@ -665,7 +593,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 
           {!loading && prompts.length === 0 && contexts.length === 0 && (
             <FadeSlideIn delay={100} style={{ padding: 40, alignItems: 'center' }}>
-              <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
+              <EmptyState icon="compass-outline" title={t('discover.empty')} />
             </FadeSlideIn>
           )}
         </View>
@@ -716,13 +644,17 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
             )}
           </FadeSlideIn>
 
-          {loading && <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />}
+          {loading && (
+            <View style={{ marginTop: 16 }}>
+              <SkeletonLoader rows={3} height={128} />
+            </View>
+          )}
         </View>
       }
       ListEmptyComponent={
         !loading ? (
           <FadeSlideIn delay={100} style={{ padding: 40, alignItems: 'center' }}>
-            <Text style={{ fontSize: 14, color: theme.subtext, textAlign: 'center' }}>{t('discover.empty')}</Text>
+            <EmptyState icon="search-outline" title={t('discover.empty')} />
           </FadeSlideIn>
         ) : null
       }

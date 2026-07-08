@@ -2,6 +2,7 @@
   "common": {
     "cancel": "Cancel",
     "confirm": "Confirm",
+    "next": "Next",
     "delete": "Delete",
     "edit": "Edit",
     "save": "Save",
@@ -559,6 +560,7 @@
     "androidSubtitle": "Enable the input method to transform raw ideas into elite prompts across your AI apps.",
     "openIos": "Open iOS Settings",
     "openSettings": "Open Settings",
+    "skip": "Skip",
     "done": "Done! Go to Studio",
     "iosSteps": [
       { "title": "Welcome!", "description": "Tap 'Continue' to start setting up your new tool." },

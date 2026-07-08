@@ -19,6 +19,8 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as WebBrowser from 'expo-web-browser';
 import * as Crypto from 'expo-crypto';
 import * as Google from 'expo-auth-session/providers/google';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Button } from '../../components/ui';
 import '../../../global.css';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -177,7 +179,7 @@ export default function AuthPortalScreen() {
   const isBusy = loading || socialLoading !== null;
 
   return (
-    <View className="flex-1" style={{ backgroundColor: theme.background }}>
+    <LinearGradient colors={theme.gradients.background} className="flex-1">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
@@ -193,17 +195,17 @@ export default function AuthPortalScreen() {
         >
           {/* En-tête avec logo/branding */}
           <View className="items-center" style={{ marginVertical: Platform.OS === 'ios' ? 24 : 16 }}>
-            <View className="rounded-xl justify-center items-center mb-3" style={{ width: 74, height: 74, backgroundColor: theme.card, borderRadius: 18, ...Platform.select({ ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 6 }, android: { elevation: 3 } }) }}>
+            <View className="rounded-xl justify-center items-center mb-3" style={{ width: 84, height: 84, backgroundColor: theme.card, borderRadius: theme.radius.xl, borderCurve: 'continuous', borderWidth: 1, borderColor: theme.border, ...theme.elevation.medium }}>
               <Ionicons name="flash" size={44} color={theme.primary} />
             </View>
-            <Text className="text-2xl font-bold" style={{ color: theme.text }}>{'CP Mobile'}</Text>
-            <Text className="text-sm text-center" style={{ color: theme.subtext }}>
+            <Text style={[theme.typography.headline, { color: theme.text }]}>{'CP Mobile'}</Text>
+            <Text style={[theme.typography.body, { color: theme.subtext, textAlign: 'center', marginTop: theme.spacing.xs }]}>
               {t('auth.tagline')}
             </Text>
           </View>
 
           {/* Onglets Login/Register */}
-          <View className="flex-row rounded-xl p-1 mb-5" style={{ backgroundColor: theme.card }}>
+          <View className="flex-row rounded-xl p-1 mb-5" style={{ backgroundColor: theme.card, borderWidth: 1, borderColor: theme.border }}>
             <TouchableOpacity
               className="flex-1 items-center py-3 rounded-lg"
               style={mode === 'login' ? { backgroundColor: theme.primary } : undefined}
@@ -313,20 +315,15 @@ export default function AuthPortalScreen() {
             )}
 
             {/* Bouton principal */}
-            <TouchableOpacity
-              className="rounded-lg items-center py-3 mt-2 mb-2"
-              style={{ backgroundColor: theme.primary, opacity: isBusy ? 0.5 : 1 }}
+            <Button
+              label={mode === 'login' ? t('auth.loginButton') : t('auth.registerButton')}
               onPress={mode === 'login' ? handleLogin : handleRegister}
+              loading={loading}
               disabled={isBusy}
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text className="font-semibold text-base" style={{ color: '#FFFFFF' }}>
-                  {mode === 'login' ? t('auth.loginButton') : t('auth.registerButton')}
-                </Text>
-              )}
-            </TouchableOpacity>
+              fullWidth
+              size="lg"
+              style={{ marginTop: theme.spacing.sm, marginBottom: theme.spacing.sm }}
+            />
 
             {/* Lien récupération mot de passe (Login) */}
             {mode === 'login' && (
@@ -397,7 +394,7 @@ export default function AuthPortalScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </View>
+    </LinearGradient>
   );
 }
 

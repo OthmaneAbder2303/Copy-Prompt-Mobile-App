@@ -12,6 +12,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../../../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, Card } from '../../../components/ui';
+import { FadeSlideIn } from '../../../components/motion';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type PendingInvite = {
@@ -71,34 +73,22 @@ function PendingRow({ item, theme, onConfirm, onDelete }: {
   }, []);
 
   return (
-    <Animated.View
-      style={{
-        opacity: entrance,
-        transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-      }}
-      className="flex-row items-center px-4 py-3"
-    >
+    <Animated.View style={{ opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
+      <Card style={{ marginHorizontal: theme.spacing.lg, marginBottom: theme.spacing.sm }} contentStyle={{ padding: theme.spacing.md }}>
+        <View className="flex-row items-center">
       <Image source={{ uri: item.avatar }} className="w-10 h-10 rounded-full mr-3" />
       <View className="flex-1">
         <Text className="font-semibold text-sm" style={{ color: theme.text }}>{item.user}</Text>
-        <Text className="text-xs" style={{ color: theme.textSecondary ?? '#888' }}>
+        <Text className="text-xs" style={{ color: theme.textSecondary }}>
           {item.mutualFollowers} {t('feed.notifications.mutualFollowers')}
         </Text>
       </View>
-      <TouchableOpacity
-        onPress={() => onConfirm(item.id)}
-        className="px-3 py-1 rounded-md mr-2"
-        style={{ backgroundColor: theme.primary }}
-      >
-        <Text className="text-xs font-bold text-white">{t('feed.notifications.confirm')}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        onPress={() => onDelete(item.id)}
-        className="px-3 py-1 rounded-md"
-        style={{ borderWidth: 1, borderColor: theme.border ?? '#ccc' }}
-      >
-        <Text className="text-xs font-semibold" style={{ color: theme.text }}>{t('feed.notifications.delete')}</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
+        <Button label={t('feed.notifications.confirm')} onPress={() => onConfirm(item.id)} size="sm" />
+        <Button label={t('feed.notifications.delete')} onPress={() => onDelete(item.id)} size="sm" variant="ghost" />
+      </View>
+        </View>
+      </Card>
     </Animated.View>
   );
 }
@@ -117,14 +107,12 @@ function NotifRow({ item, theme, index }: { item: Notification; theme: any; inde
   }, []);
 
   return (
-    <Animated.View
-      style={{
-        opacity: entrance,
-        transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
-        backgroundColor: !item.read ? (theme.primary + '12') : 'transparent',
-      }}
-      className="flex-row items-center px-4 py-3"
-    >
+    <Animated.View style={{ opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
+      <Card
+        style={{ marginHorizontal: theme.spacing.lg, marginBottom: theme.spacing.sm, backgroundColor: !item.read ? theme.primarySofter : theme.card }}
+        contentStyle={{ padding: theme.spacing.md }}
+      >
+        <View className="flex-row items-center">
       <View style={{ position: 'relative', marginRight: 12 }}>
         <Image source={{ uri: item.avatar }} className="w-10 h-10 rounded-full" />
         {!item.read && (
@@ -133,7 +121,7 @@ function NotifRow({ item, theme, index }: { item: Notification; theme: any; inde
               position: 'absolute', bottom: 0, right: 0,
               width: 9, height: 9, borderRadius: 5,
               backgroundColor: theme.primary,
-              borderWidth: 1.5, borderColor: theme.background,
+              borderWidth: 1.5, borderColor: theme.card,
             }}
           />
         )}
@@ -143,8 +131,10 @@ function NotifRow({ item, theme, index }: { item: Notification; theme: any; inde
         {'  '}{t(`feed.notifications.${item.actionKey}`)}
       </Text>
       {item.postThumb && (
-        <Image source={{ uri: item.postThumb }} className="w-10 h-10 rounded-md ml-2" />
+        <Image source={{ uri: item.postThumb }} style={{ width: 42, height: 42, borderRadius: theme.radius.sm, marginLeft: theme.spacing.sm }} />
       )}
+        </View>
+      </Card>
     </Animated.View>
   );
 }
@@ -164,11 +154,12 @@ function SuggestionRow({ item, theme }: { item: Suggestion; theme: any }) {
   };
 
   return (
-    <View className="flex-row items-center px-4 py-3">
+    <Card style={{ marginHorizontal: theme.spacing.lg, marginBottom: theme.spacing.sm }} contentStyle={{ padding: theme.spacing.md }}>
+      <View className="flex-row items-center">
       <Image source={{ uri: item.avatar }} className="w-10 h-10 rounded-full mr-3" />
       <View className="flex-1">
         <Text className="font-semibold text-sm" style={{ color: theme.text }}>{item.user}</Text>
-        <Text className="text-xs" style={{ color: theme.textSecondary ?? '#888' }}>
+        <Text className="text-xs" style={{ color: theme.textSecondary }}>
           {item.mutualFollowers} {t('feed.notifications.mutualFollowers')}
         </Text>
       </View>
@@ -180,7 +171,7 @@ function SuggestionRow({ item, theme }: { item: Suggestion; theme: any }) {
             borderWidth: followed ? 1 : 0,
             borderColor: theme.primary,
             paddingHorizontal: 14, paddingVertical: 5,
-            borderRadius: 8,
+            borderRadius: theme.radius.pill,
           }}
         >
           <Text className="text-xs font-bold" style={{ color: followed ? theme.primary : '#fff' }}>
@@ -188,15 +179,16 @@ function SuggestionRow({ item, theme }: { item: Suggestion; theme: any }) {
           </Text>
         </Animated.View>
       </TouchableOpacity>
-    </View>
+      </View>
+    </Card>
   );
 }
 
 // ── Section header ───────────────────────────────────────────────────────────
 function SectionHeader({ title, theme }: { title: string; theme: any }) {
   return (
-    <View className="px-4 pt-5 pb-2">
-      <Text className="text-xs font-bold uppercase tracking-widest" style={{ color: theme.textSecondary ?? '#888' }}>
+    <View style={{ paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.xl, paddingBottom: theme.spacing.sm }}>
+      <Text className="text-xs font-bold uppercase tracking-widest" style={{ color: theme.textSecondary }}>
         {title}
       </Text>
     </View>
@@ -229,7 +221,7 @@ export default function NotificationsScreen({ navigation }: any) {
           paddingTop: insets.top,
           backgroundColor: theme.background,
           borderBottomWidth: 0.5,
-          borderBottomColor: theme.border ?? '#2a2a2a',
+          borderBottomColor: theme.border,
         }}
       >
         <View className="flex-row items-center px-4" style={{ height: 52 }}>
@@ -268,7 +260,9 @@ export default function NotificationsScreen({ navigation }: any) {
         )}
 
         {/* ── 2. Notifications ── */}
-        <SectionHeader title={t('feed.notifications.title')} theme={theme} />
+        <FadeSlideIn delay={60}>
+          <SectionHeader title={t('feed.notifications.title')} theme={theme} />
+        </FadeSlideIn>
         {notifs.slice(0, notifsShown).map((item, index) => (
           <NotifRow key={item.id} item={item} theme={theme} index={index} />
         ))}
@@ -276,15 +270,15 @@ export default function NotificationsScreen({ navigation }: any) {
           <TouchableOpacity
             onPress={() => setNotifsShown(n => n + 3)}
             className="mx-4 mt-2 mb-1 py-2 rounded-lg items-center"
-            style={{ borderWidth: 1, borderColor: theme.border ?? '#333' }}
+            style={{ borderWidth: 1, borderColor: theme.border, borderRadius: theme.radius.pill }}
           >
-            <Text className="text-xs font-semibold" style={{ color: theme.textSecondary ?? '#888' }}>
+            <Text className="text-xs font-semibold" style={{ color: theme.textSecondary }}>
               {t('feed.notifications.loadMore')}
             </Text>
           </TouchableOpacity>
         )}
 
-        <View style={{ height: 1, backgroundColor: theme.border ?? '#2a2a2a', marginHorizontal: 16, marginTop: 8 }} />
+        <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: 16, marginTop: 8 }} />
 
         {/* ── 3. Suggestions ── */}
         <SectionHeader title={t('feed.notifications.suggestions')} theme={theme} />

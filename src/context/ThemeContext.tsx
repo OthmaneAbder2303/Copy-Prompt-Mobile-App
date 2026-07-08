@@ -76,6 +76,71 @@ const status = {
   info: '#3B82F6',
 };
 
+const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  xxl: 32,
+};
+
+const radius = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 24,
+  pill: 999,
+};
+
+const typography = {
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '500' as const },
+  body: { fontSize: 14, lineHeight: 20, fontWeight: '400' as const },
+  subtitle: { fontSize: 16, lineHeight: 22, fontWeight: '600' as const },
+  title: { fontSize: 20, lineHeight: 26, fontWeight: '700' as const },
+  headline: { fontSize: 28, lineHeight: 34, fontWeight: '800' as const },
+};
+
+const motion = {
+  fast: 180,
+  base: 260,
+  slow: 420,
+  breathing: 2200,
+};
+
+type GradientColors = [string, string, ...string[]];
+
+const createElevation = (shadowColor: string, strong = false) => ({
+  none: {
+    shadowColor,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  low: {
+    shadowColor,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: strong ? 0.22 : 0.08,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  medium: {
+    shadowColor,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: strong ? 0.28 : 0.12,
+    shadowRadius: 18,
+    elevation: 4,
+  },
+  high: {
+    shadowColor,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: strong ? 0.34 : 0.16,
+    shadowRadius: 28,
+    elevation: 8,
+  },
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 🎨 Thèmes enrichis
 // ─────────────────────────────────────────────────────────────────────────────
@@ -86,6 +151,7 @@ export const themes = {
     card: '#FFFFFF',                // Cartes blanches nettes
     text: neutralCool[900],         // Noir quasi pur
     subtext: neutralCool[600],      // Gris foncé
+    textSecondary: neutralCool[600],
     border: neutralCool[200],       // Bordure fine claire
     primary: orange[500],           // Orange vif des CTA
 
@@ -111,6 +177,15 @@ export const themes = {
     // Rampe brute, pour les cas avancés (graphiques, dégradés custom, etc.)
     scale: { orange, neutral: neutralCool },
     status,
+    spacing,
+    radius,
+    typography,
+    motion,
+    gradients: {
+      primarySoft: [orange[200], orange[400], orange[500]] as GradientColors,
+      background: ['#FFF8EF', orange[50], '#FFFFFF'] as GradientColors,
+    },
+    elevation: createElevation('rgba(26,26,26,0.18)'),
   },
   dark: {
     // ── Rôles de base (inchangés) ───────────────────────────────────────
@@ -118,6 +193,7 @@ export const themes = {
     card: neutralWarm[700],         // Cartes chocolat/ambre
     text: '#FFFFFF',
     subtext: neutralWarm[300],
+    textSecondary: neutralWarm[300],
     border: neutralWarm[600],
     primary: orange[400],           // Orange qui brille sur fond sombre
 
@@ -142,6 +218,15 @@ export const themes = {
 
     scale: { orange, neutral: neutralWarm },
     status,
+    spacing,
+    radius,
+    typography,
+    motion,
+    gradients: {
+      primarySoft: [orange[700], orange[500], orange[300]] as GradientColors,
+      background: [neutralWarm[900], neutralWarm[800], neutralWarm[700]] as GradientColors,
+    },
+    elevation: createElevation('rgba(0,0,0,0.65)', true),
   },
 };
 

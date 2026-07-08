@@ -1,16 +1,14 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
   FlatList,
-  ActivityIndicator,
   Alert,
   ScrollView,
   Modal,
   Animated,
-  Easing,
   LayoutAnimation,
   Platform,
   Image,
@@ -21,6 +19,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import ApiService from '../../services/ApiService';
 import { useTranslation } from 'react-i18next';
+import { EmptyState, SkeletonLoader } from '../../components/ui';
+import { FadeSlideIn, SpringPress } from '../../components/motion';
 import '../../../global.css';
 
 type TabType = 'created' | 'saved' | 'followers' | 'following';
@@ -29,87 +29,6 @@ interface UIComponentFolder {
   id: string;
   name: string;
   color: string | null;
-}
-
-// ─── Fade + slide-up reveal (identique aux autres screens) ──────────────────
-function FadeSlideIn({
-  children,
-  delay = 0,
-  distance = 16,
-  style,
-}: {
-  children: React.ReactNode;
-  delay?: number;
-  distance?: number;
-  style?: any;
-}) {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(distance)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 420,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 420,
-        delay,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, []);
-
-  return (
-    <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>
-      {children}
-    </Animated.View>
-  );
-}
-
-// ─── Pressable with spring scale (identique aux autres screens) ─────────────
-function SpringPress({
-  children,
-  onPress,
-  onLongPress,
-  delayLongPress,
-  style,
-  disabled = false,
-}: {
-  children: React.ReactNode;
-  onPress?: () => void;
-  onLongPress?: () => void;
-  delayLongPress?: number;
-  style?: any;
-  disabled?: boolean;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const pressIn = () => {
-    Animated.spring(scale, { toValue: 0.95, useNativeDriver: true, speed: 40, bounciness: 4 }).start();
-  };
-  const pressOut = () => {
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 }).start();
-  };
-
-  return (
-    <TouchableOpacity
-      activeOpacity={1}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      delayLongPress={delayLongPress}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
-      disabled={disabled}
-    >
-      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
-    </TouchableOpacity>
-  );
 }
 
 export default function LibraryScreen({ navigation }: { navigation: any }) {
@@ -555,10 +474,10 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
       {isSocialTab ? (
         socialList.length === 0 ? (
           <FadeSlideIn delay={80} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
-            <Ionicons name="people-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
-            <Text className="text-sm mt-2 text-center" style={{ color: theme.subtext }}>
-              {activeTab === 'followers' ? t('library.noFollowers') : t('library.noFollowing')}
-            </Text>
+            <EmptyState
+              icon="people-outline"
+              title={activeTab === 'followers' ? t('library.noFollowers') : t('library.noFollowing')}
+            />
           </FadeSlideIn>
         ) : (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + 20 }}>
@@ -567,13 +486,12 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
         )
       ) : (
         loading ? (
-          <View className="flex-1 justify-center items-center px-10">
-            <ActivityIndicator size="large" color={theme.primary} />
+          <View className="flex-1 px-5 pt-1">
+            <SkeletonLoader rows={4} height={128} />
           </View>
         ) : filteredPrompts.length === 0 ? (
           <FadeSlideIn delay={80} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 40 }}>
-            <Ionicons name="folder-open-outline" size={48} color={theme.subtext} style={{ marginBottom: 10 }} />
-            <Text className="text-sm mt-2 text-center" style={{ color: theme.subtext }}>{t('library.empty')}</Text>
+            <EmptyState icon="folder-open-outline" title={t('library.empty')} />
           </FadeSlideIn>
         ) : (
           <View className="flex-1 px-5">
@@ -617,12 +535,12 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
                       <View className="flex-row flex-wrap mb-3">
                         {promptData.tags && promptData.tags.length > 0 ? (
                           promptData.tags.slice(0, 3).map((tag: string, idx: number) => (
-                            <View key={idx} className="px-2 py-1 rounded mr-2 mb-2" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                            <View key={idx} className="px-2 py-1 rounded mr-2 mb-2" style={{ backgroundColor: theme.primarySofter }}>
                               <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{tag}</Text>
                             </View>
                           ))
                         ) : (
-                          <View className="px-2 py-1 rounded" style={{ backgroundColor: isDarkMode ? '#1C1C1E' : '#E5E5EA' }}>
+                          <View className="px-2 py-1 rounded" style={{ backgroundColor: theme.primarySofter }}>
                             <Text className="text-xs font-semibold" style={{ color: theme.text }}>#{categoryTag.toLowerCase()}</Text>
                           </View>
                         )}

@@ -1,12 +1,11 @@
 import React from 'react';
 import "./global.css";
-import { View, ActivityIndicator, Platform, TouchableOpacity, Text } from 'react-native';
+import { View, Platform, TouchableOpacity } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets, SafeAreaProvider } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useTranslation } from 'react-i18next';
 
 // Import des Contextes
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -19,7 +18,7 @@ import { TabBarVisibilityProvider, useTabBarVisibility } from './src/context/Tab
 import { Animated } from 'react-native';
 
 // Screen imports (ensure these paths exist in the project)
-import OnboardingScreen from './src/screens/OnboardingScreen';
+import OnboardingScreen from './src/screens/onboarding/OnboardingScreen';
 // import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
 // import LibraryScreen from './src/screens/library/LibraryScreen';
 // import CreateScreen from './src/screens/create/CreateScreen';
@@ -35,17 +34,17 @@ import CreateStack from './src/navigation/CreateStack';
 import DiscoverStack from './src/navigation/DiscoverStack';
 import LibraryStack from './src/navigation/LibraryStack';
 import ProfileStack from './src/navigation/ProfileStack';
+import AppLoadingScreen from './src/components/AppLoadingScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 /**
- * 1. Barre de navigation personnalisée avec Tailwind
+ * 1. Barre de navigation personnalisée avec Tailwind — version icônes seules
  */
 function CustomTabBar({ state, descriptors, navigation }: any) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation();
   const { isVisible } = useTabBarVisibility();
   const translateY = React.useRef(new Animated.Value(0)).current;
 
@@ -53,15 +52,27 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
     Animated.timing(translateY, { toValue: isVisible ? 0 : 120, duration: 220, useNativeDriver: true }).start();
   }, [isVisible]);
 
-  const navIcons: Record<string, { icon: any; iconOutline: any; labelKey: string }> = {
-    Feed: { labelKey: 'nav.feed', icon: 'home', iconOutline: 'home-outline' },
-    Library: { labelKey: 'nav.library', icon: 'folder-open', iconOutline: 'folder-open-outline' },
-    Personas: { labelKey: 'nav.context', icon: 'people', iconOutline: 'people-outline' },
-    Discover: { labelKey: 'nav.discover', icon: 'repeat', iconOutline: 'repeat-outline' },
-    Profile: { labelKey: 'nav.profile', icon: 'person', iconOutline: 'person-outline' },
+  const navIcons: Record<string, { icon: any; iconOutline: any }> = {
+    Feed: { icon: 'home', iconOutline: 'home-outline' },
+    Library: { icon: 'folder-open', iconOutline: 'folder-open-outline' },
+    Personas: { icon: 'people', iconOutline: 'people-outline' },
+    Discover: { icon: 'repeat', iconOutline: 'repeat-outline' },
+    Profile: { icon: 'person', iconOutline: 'person-outline' },
   };
 
   return (
+    // ── FIX (v2) : ne PAS mettre position:absolute ici.
+    // `tabBarStyle: { position: 'absolute' }` (dans screenOptions du Tab.Navigator)
+    // dit déjà à react-navigation de rendre le conteneur QUI ENVELOPPE ce
+    // composant en absolute, en bas de l'écran — c'est lui qui fait que les
+    // écrans occupent toute la hauteur sans réserver de place pour le menu.
+    // Si on ajoute EN PLUS position:absolute ici, ce View n'a plus de taille
+    // dans le flux normal → le conteneur parent mesure une hauteur de 0 via
+    // onLayout → useBottomTabBarHeight() renvoie 0 partout dans l'app → les
+    // écrans ne compensent plus du tout la hauteur du menu → le menu se
+    // retrouve à recouvrir le contenu (ex: la barre de saisie du prompt).
+    // On garde donc ce View "normal" : sa vraie hauteur est mesurée
+    // correctement, et l'animation translateY suffit à le faire glisser.
     <Animated.View
       style={{
         transform: [{ translateY }],
@@ -70,11 +81,15 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
       <View
         style={{
           backgroundColor: theme.card,
+          borderTopWidth: 1,
           borderTopColor: theme.border,
-          paddingBottom: insets.bottom > 0 ? insets.bottom : 12,
-          height: Platform.OS === 'ios' ? (insets.bottom > 0 ? 54 + insets.bottom : 68) : 64,
+          paddingBottom: insets.bottom > 0 ? insets.bottom : 10,
+          // Barre plus basse : il n'y a plus de label, donc pas besoin
+          // de réserver la hauteur du texte en dessous de l'icône.
+          height: Platform.OS === 'ios' ? (insets.bottom > 0 ? 44 + insets.bottom : 56) : 52,
           flexDirection: 'row',
           alignItems: 'center',
+          ...theme.elevation.medium,
         }}
       >
         {state.routes.map((route: any, index: number) => {
@@ -83,12 +98,12 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
           // Compute focus by route name so hidden routes (e.g. Onboarding) don't shift indexes
           const focusedRouteName = state.routes[state.index]?.name;
           const isFocused = focusedRouteName === route.name;
-          const config = navIcons[route.name] || { labelKey: route.name, icon: 'square', iconOutline: 'square-outline' };
+          const config = navIcons[route.name] || { icon: 'square', iconOutline: 'square-outline' };
 
           return (
             <TouchableOpacity
               key={route.key}
-              // CHANGEMENT ICI : flex-1 garantit que chaque bouton prend exactement 
+              // flex-1 garantit que chaque bouton prend exactement
               // la même largeur, peu importe le nombre d'onglets
               className="flex-1 items-center justify-center"
               style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
@@ -98,20 +113,22 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
                 if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, { merge: true });
               }}
             >
-              <Ionicons 
-                name={isFocused ? config.icon : config.iconOutline} 
-                size={22} 
-                color={isFocused ? theme.primary : theme.subtext}
-              />
-              <Text 
-                className="text-[10px] font-semibold mt-1 text-center" // Ajout de text-center
-                // ensure label is centered and constrained so labels don't run together
-                style={[{ color: isFocused ? theme.primary : theme.subtext, textAlign: 'center', maxWidth: 72 },]}
-                ellipsizeMode="tail"
-                numberOfLines={1}
+              <View
+                style={{
+                  minWidth: 48,
+                  height: 36,
+                  borderRadius: theme.radius.pill,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: isFocused ? theme.primarySoft : 'transparent',
+                }}
               >
-                {t(config.labelKey)}
-              </Text>
+                <Ionicons
+                  name={isFocused ? config.icon : config.iconOutline}
+                  size={27}
+                  color={isFocused ? theme.primary : theme.subtext}
+                />
+              </View>
             </TouchableOpacity>
           );
         })}
@@ -128,11 +145,19 @@ function MainTabNavigator() {
     <Tab.Navigator
       id="MainTabs"
       tabBar={(props) => <CustomTabBar {...props} />}
-      screenOptions={{ headerShown: false }}
+      screenOptions={{
+        headerShown: false,
+        // ── FIX : dit à react-navigation de ne PAS réserver de place pour la
+        // tab bar dans la mise en page des écrans. Sans ça, même avec notre
+        // CustomTabBar en absolute, le conteneur interne de bottom-tabs peut
+        // continuer à calculer un padding basé sur la hauteur mesurée de la
+        // barre, recréant le même vide.
+        tabBarStyle: { position: 'absolute' },
+      }}
       initialRouteName="Onboarding"
     >
       <Tab.Screen name="Onboarding">
-        {(props) => <OnboardingScreen {...props} onComplete={() => props.navigation.navigate('PromptEnhancer')} />}
+        {(props) => <OnboardingScreen {...props} onComplete={() => props.navigation.navigate('Create')} />}
       </Tab.Screen>
       {/* <Tab.Screen name="PromptEnhancer" component={FeedScreen} /> */}
       <Tab.Screen name="Feed" component={FeedStack} />
@@ -152,11 +177,7 @@ function NavigationSwitch() {
   const { theme } = useTheme();
 
   if (loading) {
-    return (
-      <View style={{ backgroundColor: theme.background }} className="flex-1 justify-center items-center">
-        <ActivityIndicator size="large" color={theme.primary} />
-      </View>
-    );
+    return <AppLoadingScreen />;
   }
 
   return (

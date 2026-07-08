@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -12,10 +12,13 @@ import {
   ScrollView,
   Alert,
   Modal,
+  Animated,
+  Easing,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTheme } from '../context/ThemeContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../services/ApiService';
 import { Persona, HighlightItem, LegendItem } from '../types';
@@ -37,11 +40,141 @@ const GENERATION_TYPES = [
   { id: 'OTHER', labelKey: 'categories.other', icon: 'ellipsis-horizontal-outline' },
 ];
 
+// ─── Fade + slide-up reveal, se relance à chaque (re)montage ────────────────
+function Reveal({
+  delay = 0,
+  distance = 14,
+  style,
+  children,
+}: {
+  delay?: number;
+  distance?: number;
+  style?: any;
+  children: React.ReactNode;
+}) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(distance)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: 0,
+        duration: 420,
+        delay,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  return <Animated.View style={[{ opacity, transform: [{ translateY }] }, style]}>{children}</Animated.View>;
+}
+
+// ─── Un "blob" lumineux qui dérive lentement à l'infini ─────────────────────
+function FloatingBlob({
+  size,
+  color,
+  style,
+  duration = 8000,
+  moveX = 30,
+  moveY = 30,
+}: {
+  size: number;
+  color: string;
+  style?: any;
+  duration?: number;
+  moveX?: number;
+  moveY?: number;
+}) {
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(anim, {
+          toValue: 1,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(anim, {
+          toValue: 0,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, []);
+
+  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [-moveX, moveX] });
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [moveY, -moveY] });
+  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.18] });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: color,
+          transform: [{ translateX }, { translateY }, { scale }],
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+// ─── Fond animé : plusieurs orbes qui dérivent, façon Mindmate / apps de chat IA ─
+function AnimatedBackground({ theme, isDarkMode }: { theme: any; isDarkMode: boolean }) {
+  const primaryGlow = isDarkMode ? 'rgba(255, 159, 28, 0.05)' : 'rgba(255, 159, 28, 0.07)';
+  const coralGlow = isDarkMode ? 'rgba(255, 99, 72, 0.04)' : 'rgba(255, 99, 72, 0.05)';
+  const blueGlow = isDarkMode ? 'rgba(110, 120, 255, 0.035)' : 'rgba(110, 120, 255, 0.045)';
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <FloatingBlob size={200} color={primaryGlow} duration={7000} moveX={20} moveY={22} style={{ top: -80, left: -70 }} />
+      <FloatingBlob size={170} color={coralGlow} duration={9500} moveX={16} moveY={20} style={{ top: -40, right: -80 }} />
+      <FloatingBlob size={220} color={blueGlow} duration={11000} moveX={22} moveY={14} style={{ bottom: -120, left: -60 }} />
+    </View>
+  );
+}
+
 export default function PromptBuilder({ route, navigation, onEnhanced }: { route: any; navigation: any; onEnhanced?: (active: boolean) => void }) {
   const { theme, isDarkMode } = useTheme();
   const insets = useSafeAreaInsets();
+  // La tab bar custom est en position absolute (elle recouvre l'écran) : on
+  // récupère sa hauteur réelle pour pousser l'input au-dessus, sinon le menu
+  // la cache complètement.
+  const tabBarHeight = useBottomTabBarHeight();
   const { t } = useTranslation();
-  const { hide, show } = useTabBarVisibility();
+  const { hide, show, isVisible } = useTabBarVisibility();
+
+  // ── Espace réservé en bas du ScrollView pour ne pas être caché par la tab bar.
+  // Cet espace s'anime EN MÊME TEMPS que la tab bar (même durée 220ms que dans
+  // App.tsx) : quand elle se cache au scroll, l'espace se réduit à 0 et le
+  // contenu "récupère" la place libérée, au lieu de laisser un vide fixe.
+  const spacerAnim = useRef(new Animated.Value(tabBarHeight)).current;
+  useEffect(() => {
+    Animated.timing(spacerAnim, {
+      toValue: isVisible ? tabBarHeight : 0,
+      duration: 220,
+      useNativeDriver: false, // paddingBottom/height ne supportent pas le native driver
+    }).start();
+  }, [isVisible, tabBarHeight]);
 
   // Core state
   const [prompt, setPrompt] = useState('');
@@ -77,6 +210,32 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
   const [publishedPromptId, setPublishedPromptId] = useState<string | null>(null);
   const [isPublishedState, setIsPublishedState] = useState(false);
   const [togglingPublish, setTogglingPublish] = useState(false);
+
+  // ─── Respiration douce de l'orbe central (idle "breathing") ───────────────
+  const orbBreath = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbBreath, { toValue: 1, duration: 2200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(orbBreath, { toValue: 0, duration: 2200, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  const orbGlowScale = orbBreath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.045] });
+  const orbCoreScale = orbBreath.interpolate({ inputRange: [0, 1], outputRange: [1, 1.015] });
+
+  // ─── Rotation lente de l'anneau lumineux derrière l'orbe ───────────────────
+  const orbRotate = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(orbRotate, { toValue: 1, duration: 14000, easing: Easing.linear, useNativeDriver: true })
+    );
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  const orbRotateDeg = orbRotate.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
   useEffect(() => {
     const loadPersonas = async () => {
@@ -172,7 +331,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
       Alert.alert(t('common.error'), t('enhancer.tagTooLong'));
       return;
     }
-    if (metaTags.length >= 8) {
+    if (metaTags.length >= 4) {
       Alert.alert(t('enhancer.limitReached'), t('enhancer.maxTags'));
       return;
     }
@@ -306,80 +465,92 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
 
   return (
     <View style={[styles.mainContainer, { backgroundColor: theme.background }]}>
+      {/* ── FOND ANIMÉ (orbes flottants, façon Mindmate) ── */}
+      <AnimatedBackground theme={theme} isDarkMode={isDarkMode} />
+
       {/* ── ZONE DYNAMIQUE PRINCIPALE ── */}
       {!enhancedPrompt ? (
         <View style={styles.centerContent}>
           <View style={styles.centerOrbWrapper}>
-            <View
+            {/* Halo décoratif : tourne tout seul, ne contient AUCUN texte */}
+            <Animated.View
+              pointerEvents="none"
               style={[
                 styles.orbBackground,
                 {
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
                   backgroundColor: isDarkMode
                     ? 'rgba(255, 159, 28, 0.08)'
                     : 'rgba(255, 159, 28, 0.12)',
+                  transform: [{ scale: orbGlowScale }, { rotate: orbRotateDeg }],
                 },
               ]}
+            />
+            {/* Contenu réel : respire légèrement, ne tourne jamais */}
+            <Animated.View
+              style={[
+                styles.orbMain,
+                { backgroundColor: theme.card, borderColor: theme.border, transform: [{ scale: orbCoreScale }] },
+              ]}
             >
-              <View
-                style={[
-                  styles.orbMain,
-                  { backgroundColor: theme.card, borderColor: theme.border },
-                ]}
-              >
-                {isEnhancing ? (
-                  <ActivityIndicator size="large" color={theme.primary} />
-                ) : isListening ? (
-                  <View style={styles.voiceWaveContainer}>
-                    <Text style={[styles.orbStatusText, { color: theme.text }]}>
-                      {t('enhancer.listening')}
-                    </Text>
-                    <View style={styles.waveRow}>
-                      <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 24 }]} />
-                      <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 40 }]} />
-                      <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 16 }]} />
-                    </View>
-                  </View>
-                ) : (
-                  <Text style={[styles.orbText, { color: theme.text }]}>
-                    {prompt.trim() ? t('enhancer.instructionReady') : t('enhancer.ready')}
+              {isEnhancing ? (
+                <ActivityIndicator size="large" color={theme.primary} />
+              ) : isListening ? (
+                <View style={styles.voiceWaveContainer}>
+                  <Text style={[styles.orbStatusText, { color: theme.text }]}>
+                    {t('enhancer.listening')}
                   </Text>
-                )}
-              </View>
-            </View>
+                  <View style={styles.waveRow}>
+                    <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 24 }]} />
+                    <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 40 }]} />
+                    <View style={[styles.waveBar, { backgroundColor: theme.primary, height: 16 }]} />
+                  </View>
+                </View>
+              ) : (
+                <Text style={[styles.orbText, { color: theme.text }]}>
+                  {prompt.trim() ? t('enhancer.instructionReady') : t('enhancer.ready')}
+                </Text>
+              )}
+            </Animated.View>
           </View>
         </View>
+
       ) : (
         /* ── RESULTS SCROLL VIEW ── */
         <ScrollView
           style={{ flex: 1, paddingHorizontal: 20, marginTop: 12 }}
-          contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
+          contentContainerStyle={{ paddingBottom: 40 }}
           onScrollBeginDrag={() => hide()}
           onScrollEndDrag={() => show()}
           onMomentumScrollBegin={() => hide()}
           onMomentumScrollEnd={() => show()}
         >
-          <TouchableOpacity
-            onPress={handleStartOver}
-            style={[styles.startOverButton, { borderColor: theme.border }]}
-          >
-            <Ionicons name="refresh-outline" size={16} color={theme.subtext} />
-            <Text style={[styles.startOverText, { color: theme.subtext }]}>
-              {t('enhancer.startOver')}
-            </Text>
-          </TouchableOpacity>
+          <Reveal delay={0}>
+            <TouchableOpacity
+              onPress={handleStartOver}
+              style={[styles.startOverButton, { borderColor: theme.border }]}
+            >
+              <Ionicons name="refresh-outline" size={16} color={theme.subtext} />
+              <Text style={[styles.startOverText, { color: theme.subtext }]}>
+                {t('enhancer.startOver')}
+              </Text>
+            </TouchableOpacity>
+          </Reveal>
 
           {/* Draft Initial */}
-          <View style={styles.resultSectionBlock}>
+          <Reveal delay={70} style={styles.resultSectionBlock}>
             <Text style={[styles.resultSectionTitle, { color: theme.subtext }]}>
               {t('enhancer.originalDraft')}
             </Text>
             <Text style={[styles.originalDraftBoxText, { color: theme.text }]}>
               {`"${prompt}"`}
             </Text>
-          </View>
+          </Reveal>
 
           {/* Enhanced prompt block */}
-          <View style={styles.resultSectionBlock}>
+          <Reveal delay={140} style={styles.resultSectionBlock}>
             <View style={styles.spaceBetweenRow}>
               <Text style={[styles.resultSectionTitle, { color: theme.subtext }]}>
                 {t('enhancer.enhancedPrompt')}
@@ -408,12 +579,10 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
             </View>
 
             {activeSegment && !isEditingText && (
-              <View
-                style={[
-                  styles.floatingAnalysisTooltip,
-                  { backgroundColor: theme.card, borderColor: theme.primary },
-                ]}
-              >
+              <Reveal delay={0} distance={8} style={[
+                styles.floatingAnalysisTooltip,
+                { backgroundColor: theme.card, borderColor: theme.primary },
+              ]}>
                 <View style={styles.tooltipHeader}>
                   <View style={styles.tooltipTitleContainer}>
                     <Ionicons
@@ -433,7 +602,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                 <Text style={[styles.tooltipExplanationText, { color: theme.text }]}>
                   {activeSegment.explanation}
                 </Text>
-              </View>
+              </Reveal>
             )}
 
             {isEditingText ? (
@@ -488,24 +657,22 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                 </Text>
               </View>
             )}
-          </View>
+          </Reveal>
 
           {/* Legend */}
           {analysis?.legend &&
             Array.isArray(analysis.legend) &&
             analysis.legend.length > 0 && (
-              <View
-                style={[
-                  styles.analysisCard,
-                  { backgroundColor: theme.card, borderColor: theme.border, marginBottom: 20 },
-                ]}
-              >
+              <Reveal delay={200} style={[
+                styles.analysisCard,
+                { backgroundColor: theme.card, borderColor: theme.border, marginBottom: 20 },
+              ]}>
                 <Text style={[styles.legendTitle, { color: theme.subtext }]}>
                   {t('enhancer.analysis')}
                 </Text>
                 <View style={styles.legendRow}>
                   {analysis.legend.map((leg, idx) => (
-                    <View key={`legend-${idx}`} style={styles.legendBadge}>
+                    <Reveal key={`legend-${idx}`} delay={220 + idx * 40} distance={6} style={styles.legendBadge}>
                       <View
                         style={[
                           styles.legendColorDot,
@@ -513,14 +680,14 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                         ]}
                       />
                       <Text style={[styles.legendLabel, { color: theme.text }]}>{leg.label}</Text>
-                    </View>
+                    </Reveal>
                   ))}
                 </View>
-              </View>
+              </Reveal>
             )}
 
           {/* Publish form */}
-          <View style={[styles.publishCard, { borderTopColor: theme.border }]}>
+          <Reveal delay={260} style={[styles.publishCard, { borderTopColor: theme.border }]}>
             <View style={styles.spaceBetweenRow}>
               <Text style={[styles.publishSectionTitle, { color: theme.text }]}>
                 {t('enhancer.publishTitle')}
@@ -606,13 +773,10 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
 
             <View style={styles.tagsContainerWrap}>
               {metaTags.map((tag, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.editableTagBadge,
-                    { backgroundColor: isDarkMode ? '#2C2C2E' : '#E5E5EA' },
-                  ]}
-                >
+                <Reveal key={idx} delay={idx * 30} distance={6} style={[
+                  styles.editableTagBadge,
+                  { backgroundColor: isDarkMode ? '#2C2C2E' : '#E5E5EA' },
+                ]}>
                   <Text style={[styles.editableTagText, { color: theme.text }]}>#{tag}</Text>
                   <TouchableOpacity
                     onPress={() => handleRemoveTag(idx)}
@@ -620,7 +784,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                   >
                     <Ionicons name="close-circle" size={14} color={theme.subtext} />
                   </TouchableOpacity>
-                </View>
+                </Reveal>
               ))}
             </View>
 
@@ -632,7 +796,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
               />
             ) : publishedPromptId ? (
               /* ── Owner controls after prompt creation ── */
-              <View style={styles.postPublishBlock}>
+              <Reveal delay={0} style={styles.postPublishBlock}>
                 {/* Status badge */}
                 <View
                   style={[
@@ -697,7 +861,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                     {t('enhancer.startOver')}
                   </Text>
                 </TouchableOpacity>
-              </View>
+              </Reveal>
             ) : (
               /* ── Initial publish/save buttons ── */
               <View style={styles.submissionRowButtons}>
@@ -719,7 +883,12 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
                 </TouchableOpacity>
               </View>
             )}
-          </View>
+          </Reveal>
+
+          {/* ── Espace animé qui remplace l'ancien paddingBottom fixe basé sur
+              tabBarHeight : il se réduit à 0 en même temps que le menu
+              disparaît, pour que le contenu occupe la place libérée. ── */}
+          <Animated.View style={{ height: spacerAnim }} />
         </ScrollView>
       )}
 
@@ -730,7 +899,7 @@ export default function PromptBuilder({ route, navigation, onEnhanced }: { route
           keyboardVerticalOffset={Platform.OS === 'ios' ? 70 : 0}
           style={{
             paddingHorizontal: 20,
-            paddingBottom: insets.bottom > 0 ? insets.bottom + 8 : 16,
+            paddingBottom: tabBarHeight + 12,
           }}
         >
           {/* Input bar */}
@@ -985,7 +1154,7 @@ const styles = StyleSheet.create({
 
   // Orb
   centerContent: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
-  centerOrbWrapper: { justifyContent: 'center', alignItems: 'center', width: '100%' },
+  centerOrbWrapper: { justifyContent: 'center', alignItems: 'center', width: 290, height: 290 },
   orbBackground: { width: 290, height: 290, borderRadius: 145, justifyContent: 'center', alignItems: 'center' },
   orbMain: { width: 256, height: 256, borderRadius: 128, borderWidth: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
   orbText: { fontSize: 14, textAlign: 'center', fontWeight: '600', lineHeight: 20, opacity: 0.85 },
