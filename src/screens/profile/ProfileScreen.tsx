@@ -30,6 +30,8 @@ import {
 } from '../../types';
 import { useTranslation } from 'react-i18next';
 import { SupportedLanguage, useLanguage } from '../../context/LanguageContext';
+import Logo from '../../components/brand/Logo';
+import { IconSet } from '../../components/icons/IconSet';
 import '../../../global.css';
 
 type SettingsTab = 'profile' | 'history' | 'security' | 'notifications' | 'preferences' | 'data' | 'plan';
@@ -860,12 +862,10 @@ export default function ProfileScreen({ navigation }: { navigation: any }) {
 
       {/* ── Header ── */}
       <Animated.View style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 16 }, headerAnim]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 8 }}>
-          <Ionicons name="arrow-back" size={24} color={theme.text} />
-        </TouchableOpacity>
+        <Logo variant="mark" size={34} />
         <Text style={{ fontSize: 20, fontWeight: '800', color: theme.text }}>{t('profile.title')}</Text>
         <TouchableOpacity onPress={handleLogout} style={{ padding: 8 }}>
-          <Ionicons name="log-out-outline" size={22} color="#FF3B30" />
+          <IconSet action="logout" size={22} color={theme.status.danger} />
         </TouchableOpacity>
       </Animated.View>
 

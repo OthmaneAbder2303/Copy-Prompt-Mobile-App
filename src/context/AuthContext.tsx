@@ -50,35 +50,34 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // ========== INITIALISATION ==========
   useEffect(() => {
     const initializeAuth = async () => {
+      console.log('[Auth] 1. start');
       try {
-        // getStoredAccessToken sets ApiService.token internally, so the subsequent
-        // getUserProfile call will have the token available in the interceptor.
+        console.log('[Auth] 2. before getStoredAccessToken');
         const storedAccessToken = await ApiService.getStoredAccessToken();
+        console.log('[Auth] 3. token from storage:', storedAccessToken);
 
         if (!storedAccessToken) {
-          // No token stored — user is logged out, nothing to restore.
+          console.log('[Auth] 4. no token, returning');
           return;
         }
 
-        // Token is now cached in ApiService — safe to call the authenticated endpoint.
+        console.log('[Auth] 5. before getUserProfile');
         const currentUser = await ApiService.getUserProfile();
+        console.log('[Auth] 6. getUserProfile resolved:', currentUser);
+
         const storedRefreshToken = await SecureStore.getItemAsync('refreshToken') || '';
+        console.log('[Auth] 7. refresh token read');
 
         setUser(currentUser);
-        setToken({
-          accessToken: storedAccessToken,
-          refreshToken: storedRefreshToken,
-          expiresIn: 31536000,
-        });
+        setToken({ accessToken: storedAccessToken, refreshToken: storedRefreshToken, expiresIn: 31536000 });
+        console.log('[Auth] 8. state set');
       } catch (err: any) {
-        // A 401 here means the stored token is expired/invalid.
-        // The response interceptor in ApiService already cleared the tokens,
-        // so we just reset local state and let the user log in again.
-        console.error('Auth initialization error:', err);
+        console.log('[Auth] ERROR:', err?.message || err);
         await ApiService.clearTokens();
         setUser(null);
         setToken(null);
       } finally {
+        console.log('[Auth] 9. finally, setLoading(false)');
         setLoading(false);
       }
     };

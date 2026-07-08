@@ -21,6 +21,8 @@ import ApiService from '../../services/ApiService';
 import { useTranslation } from 'react-i18next';
 import { EmptyState, SkeletonLoader } from '../../components/ui';
 import { FadeSlideIn, SpringPress } from '../../components/motion';
+import Logo from '../../components/brand/Logo';
+import { IconSet } from '../../components/icons/IconSet';
 import '../../../global.css';
 
 type TabType = 'created' | 'saved' | 'followers' | 'following';
@@ -398,9 +400,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
       {/* Header */}
       <FadeSlideIn delay={0} distance={-8}>
         <View className="flex-row justify-between items-center px-5 mb-2">
-          <SpringPress onPress={() => navigation.goBack()} style={{ padding: 8 }}>
-            <Ionicons name="arrow-back" size={24} color={theme.text} />
-          </SpringPress>
+          <Logo variant="mark" size={34} />
           <Text className="text-lg font-bold" style={{ color: theme.text }}>{t('library.title')}</Text>
           <View className="w-8" />
         </View>
@@ -526,7 +526,7 @@ export default function LibraryScreen({ navigation }: { navigation: any }) {
                           <Text className="text-xs mt-1" style={{ color: theme.subtext }}>{t('library.byAuthor', { author: authorName })}</Text>
                         </View>
                         <TouchableOpacity className="p-1" onPress={() => handlePromptOptions(item)}>
-                          <Ionicons name="ellipsis-vertical" size={18} color={theme.subtext} />
+                          <IconSet action="more" size={18} color={theme.subtext} />
                         </TouchableOpacity>
                       </View>
 

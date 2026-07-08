@@ -10,7 +10,9 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../../context/ThemeContext';
+import { ActionIcon, actionIcons } from '../icons/IconSet';
 
 type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'danger' | 'success' | 'ghost';
 type ButtonSize = 'sm' | 'md' | 'lg' | 'small' | 'medium' | 'large';
@@ -25,6 +27,8 @@ interface ButtonProps {
   fullWidth?: boolean;
   iconLeft?: keyof typeof Ionicons.glyphMap;
   iconRight?: keyof typeof Ionicons.glyphMap;
+  actionLeft?: ActionIcon;
+  actionRight?: ActionIcon;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 }
@@ -45,6 +49,8 @@ export const Button: React.FC<ButtonProps> = ({
   fullWidth = false,
   iconLeft,
   iconRight,
+  actionLeft,
+  actionRight,
   style,
   textStyle,
 }) => {
@@ -61,7 +67,7 @@ export const Button: React.FC<ButtonProps> = ({
 
   const backgroundColor =
     variant === 'primary'
-      ? theme.primary
+      ? 'transparent'
       : destructive
         ? theme.status.danger
         : variant === 'success'
@@ -75,7 +81,9 @@ export const Button: React.FC<ButtonProps> = ({
       ? theme.onPrimary
       : variant === 'secondary'
         ? theme.primary
-        : theme.text;
+      : theme.text;
+  const resolvedIconLeft = actionLeft ? actionIcons[actionLeft] : iconLeft;
+  const resolvedIconRight = actionRight ? actionIcons[actionRight] : iconRight;
 
   return (
     <TouchableOpacity
@@ -93,6 +101,7 @@ export const Button: React.FC<ButtonProps> = ({
           borderColor: variant === 'ghost' ? theme.border : 'transparent',
           opacity: isDisabled ? 0.55 : 1,
           width: fullWidth ? '100%' : undefined,
+          overflow: 'hidden',
         },
         variant === 'primary' ? theme.elevation.low : null,
         style,
@@ -101,11 +110,19 @@ export const Button: React.FC<ButtonProps> = ({
       disabled={isDisabled}
       activeOpacity={0.78}
     >
+      {variant === 'primary' ? (
+        <LinearGradient
+          colors={theme.gradients.primarySoft}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        />
+      ) : null}
       {loading ? (
         <ActivityIndicator color={foregroundColor} size="small" />
       ) : (
         <>
-          {iconLeft ? <Ionicons name={iconLeft} size={sizeStyle.icon} color={foregroundColor} /> : null}
+          {resolvedIconLeft ? <Ionicons name={resolvedIconLeft} size={sizeStyle.icon} color={foregroundColor} /> : null}
           <Text
             style={[
               {
@@ -119,7 +136,7 @@ export const Button: React.FC<ButtonProps> = ({
           >
             {label}
           </Text>
-          {iconRight ? <Ionicons name={iconRight} size={sizeStyle.icon} color={foregroundColor} /> : null}
+          {resolvedIconRight ? <Ionicons name={resolvedIconRight} size={sizeStyle.icon} color={foregroundColor} /> : null}
         </>
       )}
     </TouchableOpacity>

@@ -147,7 +147,7 @@ const createElevation = (shadowColor: string, strong = false) => ({
 export const themes = {
   light: {
     // ── Rôles de base (inchangés, pour compatibilité avec l'existant) ──────
-    background: orange[400],       // Orange vibrant du fond web
+    background: '#FFF8EF',          // Fond clair chaleureux, pas un plein écran orange
     card: '#FFFFFF',                // Cartes blanches nettes
     text: neutralCool[900],         // Noir quasi pur
     subtext: neutralCool[600],      // Gris foncé
@@ -156,7 +156,7 @@ export const themes = {
     primary: orange[500],           // Orange vif des CTA
 
     // ── Rôles enrichis ───────────────────────────────────────────────────
-    backgroundAlt: orange[300],        // Variante de fond (headers, hero bands)
+    backgroundAlt: orange[50],         // Variante douce (headers, hero bands)
     surface: '#FFFFFF',                // Alias explicite de `card`
     surfaceElevated: '#FFFFFF',        // Modals / popovers (légère élévation via ombre, pas couleur)
     divider: neutralCool[100],         // Séparateurs très discrets

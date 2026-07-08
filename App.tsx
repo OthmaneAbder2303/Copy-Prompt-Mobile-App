@@ -1,6 +1,7 @@
 import React from 'react';
 import "./global.css";
 import { View, Platform, TouchableOpacity } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -38,6 +39,7 @@ import AppLoadingScreen from './src/components/AppLoadingScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+const ONBOARDING_STORAGE_PREFIX = 'cp:onboarding-completed:v1';
 
 /**
  * 1. Barre de navigation personnalisée avec Tailwind — version icônes seules
@@ -61,18 +63,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
   };
 
   return (
-    // ── FIX (v2) : ne PAS mettre position:absolute ici.
-    // `tabBarStyle: { position: 'absolute' }` (dans screenOptions du Tab.Navigator)
-    // dit déjà à react-navigation de rendre le conteneur QUI ENVELOPPE ce
-    // composant en absolute, en bas de l'écran — c'est lui qui fait que les
-    // écrans occupent toute la hauteur sans réserver de place pour le menu.
-    // Si on ajoute EN PLUS position:absolute ici, ce View n'a plus de taille
-    // dans le flux normal → le conteneur parent mesure une hauteur de 0 via
-    // onLayout → useBottomTabBarHeight() renvoie 0 partout dans l'app → les
-    // écrans ne compensent plus du tout la hauteur du menu → le menu se
-    // retrouve à recouvrir le contenu (ex: la barre de saisie du prompt).
-    // On garde donc ce View "normal" : sa vraie hauteur est mesurée
-    // correctement, et l'animation translateY suffit à le faire glisser.
     <Animated.View
       style={{
         transform: [{ translateY }],
@@ -93,8 +83,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         }}
       >
         {state.routes.map((route: any, index: number) => {
-          if (route.name === 'Onboarding') return null;
-
           // Compute focus by route name so hidden routes (e.g. Onboarding) don't shift indexes
           const focusedRouteName = state.routes[state.index]?.name;
           const isFocused = focusedRouteName === route.name;
@@ -154,12 +142,8 @@ function MainTabNavigator() {
         // barre, recréant le même vide.
         tabBarStyle: { position: 'absolute' },
       }}
-      initialRouteName="Onboarding"
+      initialRouteName="Create"
     >
-      <Tab.Screen name="Onboarding">
-        {(props) => <OnboardingScreen {...props} onComplete={() => props.navigation.navigate('Create')} />}
-      </Tab.Screen>
-      {/* <Tab.Screen name="PromptEnhancer" component={FeedScreen} /> */}
       <Tab.Screen name="Feed" component={FeedStack} />
       <Tab.Screen name="Library" component={LibraryStack} />
       <Tab.Screen name="Create" component={CreateStack} />
@@ -175,8 +159,68 @@ function MainTabNavigator() {
 function NavigationSwitch() {
   const { user, loading } = useAuth();
   const { theme } = useTheme();
+  const [onboardingChecked, setOnboardingChecked] = React.useState(false);
+  const [onboardingCompleted, setOnboardingCompleted] = React.useState(false);
+  const [checkedOnboardingKey, setCheckedOnboardingKey] = React.useState<string | null>(null);
 
-  if (loading) {
+  const onboardingStorageKey = React.useMemo(() => {
+    if (!user) return null;
+    return `${ONBOARDING_STORAGE_PREFIX}:${user.id}`;
+  }, [user]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+
+    const checkOnboarding = async () => {
+      if (!user || !onboardingStorageKey) {
+        if (!cancelled) {
+          setOnboardingCompleted(false);
+          setOnboardingChecked(true);
+          setCheckedOnboardingKey(null);
+        }
+        return;
+      }
+
+      setOnboardingChecked(false);
+      setCheckedOnboardingKey(null);
+      try {
+        const stored = await AsyncStorage.getItem(onboardingStorageKey);
+        if (!cancelled) {
+          setOnboardingCompleted(stored === 'true');
+          setCheckedOnboardingKey(onboardingStorageKey);
+        }
+      } catch (err) {
+        console.error('Onboarding state read error:', err);
+        if (!cancelled) {
+          setOnboardingCompleted(false);
+          setCheckedOnboardingKey(onboardingStorageKey);
+        }
+      } finally {
+        if (!cancelled) setOnboardingChecked(true);
+      }
+    };
+
+    checkOnboarding();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, onboardingStorageKey]);
+
+  const completeOnboarding = React.useCallback(async () => {
+    if (!onboardingStorageKey) return;
+    try {
+      await AsyncStorage.setItem(onboardingStorageKey, 'true');
+    } catch (err) {
+      console.error('Onboarding state save error:', err);
+    } finally {
+      setCheckedOnboardingKey(onboardingStorageKey);
+      setOnboardingCompleted(true);
+    }
+  }, [onboardingStorageKey]);
+
+  const onboardingReadyForUser = !user || (onboardingChecked && checkedOnboardingKey === onboardingStorageKey);
+
+  if (loading || !onboardingReadyForUser) {
     return <AppLoadingScreen />;
   }
 
@@ -184,12 +228,18 @@ function NavigationSwitch() {
     <NavigationContainer theme={{ ...DefaultTheme, colors: { ...DefaultTheme.colors, background: theme.background, card: theme.card, text: theme.text, border: theme.border } }}>
       <Stack.Navigator id="RootStack" screenOptions={{ headerShown: false }}>
         {user ? (
-          <>
-            <Stack.Screen name="MainTabs" component={MainTabNavigator} />
-            <Stack.Screen name="ReleaseNotes" component={ReleaseNotesScreen} />
-            <Stack.Screen name="PromptDetail" component={PromptDetailScreen} />
-            <Stack.Screen name="Analytics" component={AnalyticsScreen} />
-          </>
+          onboardingCompleted ? (
+            <>
+              <Stack.Screen name="MainTabs" component={MainTabNavigator} />
+              <Stack.Screen name="ReleaseNotes" component={ReleaseNotesScreen} />
+              <Stack.Screen name="PromptDetail" component={PromptDetailScreen} />
+              <Stack.Screen name="Analytics" component={AnalyticsScreen} />
+            </>
+          ) : (
+            <Stack.Screen name="Onboarding">
+              {(props) => <OnboardingScreen {...props} onComplete={completeOnboarding} />}
+            </Stack.Screen>
+          )
         ) : (
           <Stack.Screen name="AuthPortal" component={AuthPortalScreen} />
         )}

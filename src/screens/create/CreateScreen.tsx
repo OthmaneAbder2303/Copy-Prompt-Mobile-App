@@ -4,7 +4,6 @@ import {
   Text,
   TouchableOpacity,
   Dimensions,
-  ActivityIndicator,
   TextInput,
   SectionList,
   Animated,
@@ -22,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PromptBuilder from '../../components/PromptBuilder';
 import ContextWizard from '../../components/ContextWizard';
 import ApiService from '../../services/ApiService';
+import { EmptyState, SkeletonLoader } from '../../components/ui';
+import { IconSet } from '../../components/icons/IconSet';
 
 const { width } = Dimensions.get('window');
 
@@ -344,7 +345,7 @@ export default function CreateScreen({ navigation, route }: any) {
               }}
             >
               <Animated.View style={{ transform: [{ rotate: menuIconRotate }] }}>
-                <Ionicons name="menu-outline" size={20} color={theme.text} />
+                <IconSet action="history" size={20} color={theme.text} />
               </Animated.View>
             </View>
           </SpringPress>
@@ -426,7 +427,7 @@ export default function CreateScreen({ navigation, route }: any) {
                   paddingHorizontal: 12,
                 }}
               >
-                <Ionicons name="search-outline" size={16} color={theme.subtext} />
+                <IconSet action="search" size={16} color={theme.subtext} />
                 <TextInput
                   placeholder={t('createScreen.search')}
                   placeholderTextColor={theme.subtext}
@@ -436,7 +437,7 @@ export default function CreateScreen({ navigation, route }: any) {
                 />
                 {searchQuery.length > 0 && (
                   <TouchableOpacity onPress={() => setSearchQuery('')}>
-                    <Ionicons name="close-circle" size={16} color={theme.subtext} />
+                    <IconSet action="close" size={16} color={theme.subtext} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -444,15 +445,12 @@ export default function CreateScreen({ navigation, route }: any) {
           </FadeSlideIn>
 
           {loadingHistory ? (
-            <ActivityIndicator color={theme.primary} style={{ marginTop: 20 }} />
+            <View style={{ paddingHorizontal: theme.spacing.xl }}>
+              <SkeletonLoader rows={4} height={84} />
+            </View>
           ) : !hasResults ? (
             <FadeSlideIn delay={80}>
-              <View style={{ alignItems: 'center', marginTop: 60, paddingHorizontal: 32 }}>
-                <Ionicons name="file-tray-outline" size={40} color={theme.textTertiary} />
-                <Text style={{ color: theme.subtext, fontSize: 13, marginTop: 12, textAlign: 'center' }}>
-                  {t('library.empty')}
-                </Text>
-              </View>
+              <EmptyState title={t('library.empty')} />
             </FadeSlideIn>
           ) : (
             <SectionList

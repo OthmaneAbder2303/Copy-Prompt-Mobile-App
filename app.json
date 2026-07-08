@@ -5,13 +5,13 @@
     "scheme": "cpmobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/cp-logo-app-icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/cp-logo-app-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#FFF8EF"
     },
     "ios": {
       "supportsTablet": true,
@@ -20,15 +20,15 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/cp-logo-app-icon.png",
+        "backgroundColor": "#FFF8EF"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.cpmobile"
     },
     "web": {
-      "favicon": "./assets/favicon.png",
+      "favicon": "./assets/cp-logo-app-icon.png",
       "bundler": "metro"
     },
     "plugins": [

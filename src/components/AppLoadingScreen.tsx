@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
+import Logo from './brand/Logo';
 
 export default function AppLoadingScreen() {
   const { theme } = useTheme();
@@ -63,27 +63,11 @@ export default function AppLoadingScreen() {
               transform: [{ scale }],
             }}
           />
-          <Animated.View
-            style={[
-              {
-                width: 92,
-                height: 92,
-                borderRadius: theme.radius.xl,
-                borderCurve: 'continuous',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: theme.card,
-                borderWidth: 1,
-                borderColor: theme.border,
-                transform: [{ scale }],
-              },
-              theme.elevation.high,
-            ]}
-          >
-            <Ionicons name="sparkles" size={40} color={theme.primary} />
+          <Animated.View style={{ transform: [{ scale }] }}>
+            <Logo size={92} />
           </Animated.View>
         </View>
-        <Text style={[theme.typography.title, { color: theme.text, marginTop: theme.spacing.xl }]}>CP Mobile</Text>
+        <Logo variant="wordmark" size={54} style={{ marginTop: theme.spacing.xl }} />
         <Text style={[theme.typography.body, { color: theme.subtext, marginTop: theme.spacing.xs, textAlign: 'center' }]}>
           Preparing your prompt space
         </Text>

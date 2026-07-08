@@ -21,6 +21,8 @@ import { useTranslation } from 'react-i18next';
 import FilterBottomSheet, { DiscoverFilters, FilterTab } from './FilterBottomSheet';
 import { EmptyState, SkeletonLoader } from '../../components/ui';
 import { FadeSlideIn, SpringPress } from '../../components/motion';
+import Logo from '../../components/brand/Logo';
+import { IconSet } from '../../components/icons/IconSet';
 
 const PER_PAGE = 100;
 const RAIL_SIZE = 10;
@@ -331,12 +333,12 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 
           <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
             <TouchableOpacity onPress={() => handleCopyPrompt(item)} style={styles.actionButton}>
-              <Ionicons name="copy-outline" size={15} color={theme.text} />
+              <IconSet action="copy" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <TouchableOpacity onPress={() => handleSavePrompt(item)} style={styles.actionButton}>
-              <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+              <IconSet action="save" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
@@ -348,7 +350,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               }}
               style={styles.actionButton}
             >
-              <Ionicons name="share-social-outline" size={15} color={theme.text} />
+              <IconSet action="share" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
             </TouchableOpacity>
           </View>
@@ -409,12 +411,12 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
 
           <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
             <TouchableOpacity onPress={() => handleCopyContext(item)} style={styles.actionButton}>
-              <Ionicons name="copy-outline" size={15} color={theme.text} />
+              <IconSet action="copy" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <TouchableOpacity onPress={() => handleSaveContext(item)} style={styles.actionButton}>
-              <Ionicons name="bookmark-outline" size={15} color={theme.text} />
+              <IconSet action="save" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
@@ -426,7 +428,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               }}
               style={styles.actionButton}
             >
-              <Ionicons name="share-social-outline" size={15} color={theme.text} />
+              <IconSet action="share" size={15} color={theme.text} />
               <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
             </TouchableOpacity>
           </View>
@@ -616,7 +618,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
           <FadeSlideIn delay={0} distance={-8}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <TouchableOpacity onPress={handleBackToHome} style={{ padding: 4 }}>
-                <Ionicons name="arrow-back" size={24} color={theme.text} />
+                <IconSet action="back" size={24} color={theme.text} />
               </TouchableOpacity>
               <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>
                 {t('discover.resultsCount', { count: resultsCount })}
@@ -625,7 +627,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
                 onPress={() => setFilterSheetVisible(true)}
                 style={[styles.filterButton, { width: 36, height: 36, backgroundColor: theme.card, borderColor: theme.border }]}
               >
-                <Ionicons name="options-outline" size={18} color={theme.text} />
+                <IconSet action="filter" size={18} color={theme.text} />
               </SpringPress>
             </View>
           </FadeSlideIn>
@@ -673,9 +675,7 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
       {viewMode === 'home' && (
         <FadeSlideIn delay={0} distance={-8}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, marginBottom: 8 }}>
-            <SpringPress onPress={() => navigation.goBack()} style={{ padding: 8 }}>
-              <Ionicons name="arrow-back" size={24} color={theme.text} />
-            </SpringPress>
+            <Logo variant="mark" size={34} />
             <Text style={{ fontSize: 18, fontWeight: '800', color: theme.text }}>{t('discover.title')}</Text>
             <View style={{ width: 24 }} />
           </View>

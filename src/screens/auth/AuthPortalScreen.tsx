@@ -21,6 +21,7 @@ import * as Crypto from 'expo-crypto';
 import * as Google from 'expo-auth-session/providers/google';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Button } from '../../components/ui';
+import Logo from '../../components/brand/Logo';
 import '../../../global.css';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -179,6 +180,8 @@ export default function AuthPortalScreen() {
   const isBusy = loading || socialLoading !== null;
 
   return (
+    <View style={{ flex: 1, alignItems: 'center', marginVertical: 24 }}>
+
     <LinearGradient colors={theme.gradients.background} className="flex-1">
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -195,10 +198,8 @@ export default function AuthPortalScreen() {
         >
           {/* En-tête avec logo/branding */}
           <View className="items-center" style={{ marginVertical: Platform.OS === 'ios' ? 24 : 16 }}>
-            <View className="rounded-xl justify-center items-center mb-3" style={{ width: 84, height: 84, backgroundColor: theme.card, borderRadius: theme.radius.xl, borderCurve: 'continuous', borderWidth: 1, borderColor: theme.border, ...theme.elevation.medium }}>
-              <Ionicons name="flash" size={44} color={theme.primary} />
-            </View>
-            <Text style={[theme.typography.headline, { color: theme.text }]}>{'CP Mobile'}</Text>
+            <Logo size={84} animated style={{ marginBottom: theme.spacing.md }} />
+            <Logo variant="wordmark" size={46} />
             <Text style={[theme.typography.body, { color: theme.subtext, textAlign: 'center', marginTop: theme.spacing.xs }]}>
               {t('auth.tagline')}
             </Text>
@@ -395,6 +396,7 @@ export default function AuthPortalScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
+    </View>
   );
 }
 
