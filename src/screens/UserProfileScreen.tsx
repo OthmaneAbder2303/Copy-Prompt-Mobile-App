@@ -632,16 +632,27 @@ export default function UserProfileScreen({ navigation, route }: any) {
 
       {/* Tab switcher */}
       <Animated.View style={[styles.tabRow, { borderColor: theme.border }, tabsReveal]}>
-        <Pressable style={[styles.tabButton, activeTab === 'prompts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]} onPress={() => handleTabChange('prompts')}>
-          <Text style={{ color: activeTab === 'prompts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
-            {t('profile.tabs.prompts', { defaultValue: 'Prompts' })} ({prompts.length})
-          </Text>
-        </Pressable>
-        <Pressable style={[styles.tabButton, activeTab === 'contexts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]} onPress={() => handleTabChange('contexts')}>
-          <Text style={{ color: activeTab === 'contexts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
-            {t('profile.tabs.contexts', { defaultValue: 'Contexts' })} ({contexts.length})
-          </Text>
-        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Pressable
+            style={[styles.tabButton, activeTab === 'prompts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
+            onPress={() => handleTabChange('prompts')}
+          >
+            <Text style={{ color: activeTab === 'prompts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
+              {t('profile.tabs.prompts', { defaultValue: 'Prompts' })} ({prompts.length})
+            </Text>
+          </Pressable>
+        </View>
+
+        <View style={{ flex: 1 }}>
+          <Pressable
+            style={[styles.tabButton, activeTab === 'contexts' && { borderBottomColor: theme.primary, borderBottomWidth: 2 }]}
+            onPress={() => handleTabChange('contexts')}
+          >
+            <Text style={{ color: activeTab === 'contexts' ? theme.primary : theme.subtext, fontWeight: '700' }}>
+              {t('profile.tabs.contexts', { defaultValue: 'Contexts' })} ({contexts.length})
+            </Text>
+          </Pressable>
+        </View>
       </Animated.View>
     </View>
   );
