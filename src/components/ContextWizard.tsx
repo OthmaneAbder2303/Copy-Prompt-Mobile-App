@@ -9,6 +9,8 @@ import {
   ActivityIndicator,
   Alert,
   Share,
+  PanResponder,
+  Dimensions,
 } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -26,12 +28,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme, hexAlpha } from '../context/ThemeContext';
 import { useTranslation } from 'react-i18next';
 import ApiService from '../services/ApiService';
 import { Persona } from '../types';
+import { IconSet } from './icons/IconSet';
 
 interface ContextWizardProps {
   visible: boolean;
@@ -122,6 +124,16 @@ const STEPS: StepDef[] = [
 ];
 
 const TOTAL_STEPS = STEPS.length;
+
+// ── Bottom sheet sizing ─────────────────────────────────────────────────────
+// Le modal ne prend que 2/3 de l'écran par défaut (au lieu du plein écran).
+// Une poignée en haut de la sheet permet à l'utilisateur de la tirer vers le
+// haut pour l'agrandir (jusqu'à quasi plein écran) — utile notamment au
+// summary step pour voir tout le détail du contenu généré sans être gêné
+// par l'espace restreint, ou de la relâcher pour revenir aux 2/3.
+const SCREEN_HEIGHT = Dimensions.get('window').height;
+const SHEET_COLLAPSED_HEIGHT = SCREEN_HEIGHT * (2 / 3);
+const SHEET_MIN_HEIGHT = SCREEN_HEIGHT * 0.45;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 function extractVariables(text: string): string[] {
@@ -252,102 +264,13 @@ function AnimatedChip({
           backgroundColor: selected ? primarySoft : card,
         }}
       >
-        {selected && <Ionicons name="checkmark" size={12} color={primary} />}
+        {selected && <IconSet action="save" size={12} color={primary} />}
         <Text
           className={selected ? 'text-[13px] font-semibold' : 'text-[13px] font-normal'}
           style={{ color: selected ? primary : text }}
         >
           {label}
         </Text>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-// ── Bouton primaire animé (scale + haptique) ───────────────────────────────
-function PrimaryButton({
-  onPress,
-  disabled,
-  loading,
-  bg,
-  children,
-  className = '',
-  hapticStyle = Haptics.ImpactFeedbackStyle.Medium,
-}: {
-  onPress: () => void;
-  disabled?: boolean;
-  loading?: boolean;
-  bg: string;
-  children: React.ReactNode;
-  className?: string;
-  hapticStyle?: Haptics.ImpactFeedbackStyle;
-}) {
-  const { theme } = useTheme();
-  const scale = useSharedValue(1);
-  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  return (
-    <Animated.View style={[animStyle, { flex: 1 }]} className={className}>
-      <TouchableOpacity
-        activeOpacity={0.9}
-        disabled={disabled}
-        onPressIn={() => {
-          if (!disabled) scale.value = withTiming(0.96, { duration: 90 });
-        }}
-        onPressOut={() => {
-          scale.value = withSpring(1, { damping: 14, stiffness: 220 });
-        }}
-        onPress={() => {
-          if (disabled) return;
-          tap(hapticStyle);
-          onPress();
-        }}
-        className="flex-row items-center justify-center gap-1.5 rounded-xl py-3.5"
-        style={{ backgroundColor: bg, opacity: disabled ? 0.6 : 1 }}
-      >
-        {loading ? <ActivityIndicator size="small" color={theme.onPrimary} /> : children}
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-// ── Bouton secondaire animé (outline) ──────────────────────────────────────
-function SecondaryButton({
-  onPress,
-  border,
-  bg,
-  children,
-  className = '',
-  style,
-}: {
-  onPress: () => void;
-  border: string;
-  bg?: string;
-  children: React.ReactNode;
-  className?: string;
-  style?: object;
-}) {
-  const scale = useSharedValue(1);
-  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  return (
-    <Animated.View style={[animStyle, { flex: 1 }, style]} className={className}>
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPressIn={() => {
-          scale.value = withTiming(0.96, { duration: 90 });
-        }}
-        onPressOut={() => {
-          scale.value = withSpring(1, { damping: 14, stiffness: 220 });
-        }}
-        onPress={() => {
-          tap(Haptics.ImpactFeedbackStyle.Light);
-          onPress();
-        }}
-        className="flex-row items-center justify-center gap-1.5 rounded-xl border py-3.5"
-        style={{ borderColor: border, backgroundColor: bg }}
-      >
-        {children}
       </TouchableOpacity>
     </Animated.View>
   );
@@ -455,6 +378,62 @@ function StepTransition({
   return <Animated.View style={style}>{children}</Animated.View>;
 }
 
+// ── Bouton icône compact (Back / Copier / Partager / Next / Save dans le footer) ──
+// Tous les boutons d'action du wizard passent par ce composant unique : aucun
+// bouton texte pleine largeur, uniquement des icônes (support loading pour
+// les actions asynchrones comme "generate" / "save").
+function IconOnlyButton({
+  action,
+  onPress,
+  border,
+  bg,
+  color,
+  loading = false,
+  disabled = false,
+}: {
+  action: Parameters<typeof IconSet>[0]['action'];
+  onPress: () => void;
+  border: string;
+  bg: string;
+  color: string;
+  loading?: boolean;
+  disabled?: boolean;
+}) {
+  const scale = useSharedValue(1);
+  const animStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const isDisabled = disabled || loading;
+
+  return (
+    <Animated.View style={[animStyle, { opacity: isDisabled ? 0.5 : 1 }]}>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={isDisabled}
+        onPressIn={() => {
+          if (isDisabled) return;
+          scale.value = withTiming(0.92, { duration: 90 });
+        }}
+        onPressOut={() => {
+          if (isDisabled) return;
+          scale.value = withSpring(1, { damping: 14, stiffness: 220 });
+        }}
+        onPress={() => {
+          if (isDisabled) return;
+          tap(Haptics.ImpactFeedbackStyle.Light);
+          onPress();
+        }}
+        className="h-12 w-12 items-center justify-center rounded-xl border"
+        style={{ borderColor: border, backgroundColor: bg }}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={color} />
+        ) : (
+          <IconSet action={action} size={18} color={color} />
+        )}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
 // ── Main component ─────────────────────────────────────────────────────────
 export default function ContextWizard({ visible, onClose, onSuccess, editingPersona }: ContextWizardProps) {
   const { theme } = useTheme();
@@ -468,6 +447,43 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
   const [validationError, setValidationError] = useState(false);
 
   const isEditMode = !!editingPersona;
+
+  // ── Bottom sheet : hauteur draggable ────────────────────────────────────
+  // 2/3 de l'écran par défaut (SHEET_COLLAPSED_HEIGHT). L'utilisateur peut
+  // tirer la poignée vers le haut pour agrandir jusqu'à sheetExpandedHeight
+  // (quasi plein écran) — pratique pour voir tout le détail du contenu
+  // généré au summary step — puis relâcher pour revenir aux 2/3.
+  const sheetExpandedHeight = SCREEN_HEIGHT - insets.top - 24;
+  const sheetHeight = useSharedValue(SHEET_COLLAPSED_HEIGHT);
+  const dragStartHeightRef = useRef(SHEET_COLLAPSED_HEIGHT);
+  const sheetBoundsRef = useRef({ min: SHEET_MIN_HEIGHT, max: sheetExpandedHeight });
+  sheetBoundsRef.current = { min: SHEET_MIN_HEIGHT, max: sheetExpandedHeight };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponderCapture: (_, gestureState) => Math.abs(gestureState.dy) > 4,
+      onPanResponderGrant: () => {
+        dragStartHeightRef.current = sheetHeight.value;
+      },
+      onPanResponderMove: (_, gestureState) => {
+        const { min, max } = sheetBoundsRef.current;
+        const next = dragStartHeightRef.current - gestureState.dy;
+        sheetHeight.value = Math.min(max, Math.max(min, next));
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        const { min, max } = sheetBoundsRef.current;
+        const midPoint = (SHEET_COLLAPSED_HEIGHT + max) / 2;
+        const shouldExpand = sheetHeight.value > midPoint || gestureState.vy < -0.5;
+        const target = shouldExpand ? max : SHEET_COLLAPSED_HEIGHT;
+        sheetHeight.value = withSpring(Math.max(min, Math.min(max, target)), { damping: 20, stiffness: 200 });
+      },
+    })
+  ).current;
+
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    height: sheetHeight.value,
+  }));
 
   // ── Contexte déjà créé côté serveur (POST fait à la fin du wizard) ─────
   // Tant que null en mode création, "Save" doit encore poster ; une fois
@@ -518,6 +534,11 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
   // Reset / pre-fill on open
   useEffect(() => {
     if (visible) {
+      // La sheet repart toujours des 2/3 de l'écran à l'ouverture, avec un
+      // petit slide-up d'entrée, même si elle avait été agrandie précédemment.
+      sheetHeight.value = 0;
+      sheetHeight.value = withTiming(SHEET_COLLAPSED_HEIGHT, { duration: 320, easing: Easing.out(Easing.cubic) });
+
       if (isEditMode && editingPersona) {
         // Mode édition : aller directement au summary pré-rempli
         setSummaryTitle(editingPersona.title);
@@ -588,7 +609,6 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
     setValidationError(false);
 
     if (stepIndex < TOTAL_STEPS - 1) {
-      tap(Haptics.ImpactFeedbackStyle.Light);
       goTo(stepIndex + 1, 'forward');
       return;
     }
@@ -706,7 +726,6 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
 
   const handleCopy = async () => {
     await Clipboard.setStringAsync(summaryContent);
-    tap(Haptics.ImpactFeedbackStyle.Light);
     Alert.alert(t('common.success'), t('wizard.copiedToClipboard'));
   };
 
@@ -813,7 +832,8 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
   // c'est-à-dire l'état venant de la réponse du POST (ou du PATCH, ou de
   // l'objet Persona passé en édition). Aucun second bloc de "preview" avec
   // une construction locale séparée : le TextInput de contenu ci-dessous
-  // EST la preview.
+  // EST la preview. Quand la sheet est agrandie (drag de la poignée), tout
+  // ce contenu devient visible sans scroll excessif.
   const renderSummary = () => {
     return (
       <Animated.View style={modalContentStyle} className="flex-1">
@@ -967,119 +987,137 @@ export default function ContextWizard({ visible, onClose, onSuccess, editingPers
   );
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-      <View className="flex-1" style={{ backgroundColor: theme.background }}>
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        {/* Backdrop — tap pour fermer */}
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={onClose}
+          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' }}
+        />
 
-        {/* Header */}
-        <View
-          className="flex-row items-center justify-between border-b px-4 pb-3"
-          style={{ borderBottomColor: theme.divider, paddingTop: insets.top + 10 }}
+        {/* Sheet — 2/3 de l'écran par défaut, draggable via la poignée */}
+        <Animated.View
+          style={[
+            sheetAnimatedStyle,
+            {
+              backgroundColor: theme.background,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              overflow: 'hidden',
+            },
+          ]}
         >
-          <TouchableOpacity onPress={handleBack} className="p-1">
-            <Ionicons name="arrow-back" size={22} color={theme.text} />
-          </TouchableOpacity>
+          {/* Poignée de drag — tirer vers le haut pour agrandir la sheet */}
+          <View {...panResponder.panHandlers} className="items-center pb-1 pt-2.5">
+            <View className="h-1.5 w-10 rounded-full" style={{ backgroundColor: theme.border }} />
+          </View>
 
-          <Animated.Text
-            key={showSummary ? 'summary-title' : `step-title-${stepIndex}`}
-            entering={FadeIn.duration(180)}
-            exiting={FadeOut.duration(120)}
-            className="text-[15px] font-bold"
-            style={{ color: theme.text }}
+          {/* Header */}
+          <View
+            className="flex-row items-center justify-between border-b px-4 pb-3 pt-1"
+            style={{ borderBottomColor: theme.divider }}
           >
-            {showSummary
-              ? (isEditMode ? t('personas.steps.review') : t('wizard.headerSummaryNew'))
-              : t('wizard.headerStep', { current: stepIndex + 1, total: TOTAL_STEPS })}
-          </Animated.Text>
+            <TouchableOpacity onPress={handleBack} className="p-1">
+              <IconSet action="back" size={22} color={theme.text} />
+            </TouchableOpacity>
 
-          <TouchableOpacity onPress={onClose} className="p-1">
-            <Ionicons name="close" size={22} color={theme.subtext} />
-          </TouchableOpacity>
-        </View>
+            <Animated.Text
+              key={showSummary ? 'summary-title' : `step-title-${stepIndex}`}
+              entering={FadeIn.duration(180)}
+              exiting={FadeOut.duration(120)}
+              className="text-[15px] font-bold"
+              style={{ color: theme.text }}
+            >
+              {showSummary
+                ? (isEditMode ? t('personas.steps.review') : t('wizard.headerSummaryNew'))
+                : t('wizard.headerStep', { current: stepIndex + 1, total: TOTAL_STEPS })}
+            </Animated.Text>
 
-        {/* Body */}
-        {showSummary ? (
-          renderSummary()
-        ) : (
-          <Animated.View style={[modalContentStyle, { flex: 1 }]}>
-            <View className="mt-6 flex-1">{renderCurrentStep()}</View>
-            {renderProgress()}
-          </Animated.View>
-        )}
+            <TouchableOpacity onPress={onClose} className="p-1">
+              <IconSet action="close" size={22} color={theme.subtext} />
+            </TouchableOpacity>
+          </View>
 
-        {/* Footer */}
-        <View
-          className="border-t px-4 pt-3"
-          style={{ borderTopColor: theme.divider, paddingBottom: insets.bottom + 12, backgroundColor: theme.card }}
-        >
+          {/* Body */}
           {showSummary ? (
-            <View className="flex-row gap-2.5">
-              {/* Bouton Back masqué en mode édition (le header suffit) */}
-              {!isEditMode && (
-                <SecondaryButton onPress={handleBack} border={theme.border}>
-                  <Text className="text-sm font-semibold" style={{ color: theme.text }}>
-                    {t('personas.back')}
-                  </Text>
-                </SecondaryButton>
-              )}
-
-              <SecondaryButton onPress={handleCopy} border={theme.border} bg={theme.surface}>
-                <Ionicons name="copy-outline" size={15} color={theme.text} />
-                <Text className="text-sm font-semibold" style={{ color: theme.text }}>
-                  {t('common.copy')}
-                </Text>
-              </SecondaryButton>
-
-              <SecondaryButton onPress={handleShare} border={theme.border} bg={theme.surface}>
-                <Ionicons name="share-outline" size={15} color={theme.text} />
-                <Text className="text-sm font-semibold" style={{ color: theme.text }}>
-                  {t('common.share')}
-                </Text>
-              </SecondaryButton>
-
-              <PrimaryButton
-                onPress={handleSave}
-                disabled={loading}
-                loading={loading}
-                bg={theme.primary}
-                className="flex-[1.2]"
-                hapticStyle={Haptics.ImpactFeedbackStyle.Medium}
-              >
-                <Ionicons name="checkmark-done-outline" size={15} color={theme.onPrimary} />
-                <Text className="text-sm font-bold" style={{ color: theme.onPrimary }}>
-                  {isEditMode ? t('common.save') : t('personas.reviewSave')}
-                </Text>
-              </PrimaryButton>
-            </View>
+            renderSummary()
           ) : (
-            <View className="flex-row gap-2.5">
-              <SecondaryButton onPress={handleBack} border={theme.border} style={{ flex: 0 }}>
-                <Text
-                  className="px-2 text-sm font-semibold"
-                  style={{ color: theme.text }}
-                >
-                  {stepIndex === 0 ? t('personas.cancel') : t('personas.back')}
-                </Text>
-              </SecondaryButton>
-
-              <PrimaryButton
-                onPress={handleNext}
-                disabled={loading}
-                loading={loading && stepIndex === TOTAL_STEPS - 1}
-                bg={theme.primary}
-                hapticStyle={Haptics.ImpactFeedbackStyle.Light}
-              >
-                <Text className="text-[15px] font-bold" style={{ color: theme.onPrimary }}>
-                  {stepIndex === TOTAL_STEPS - 1 ? t('wizard.generate') : t('personas.next')}
-                </Text>
-                <Ionicons
-                  name={stepIndex === TOTAL_STEPS - 1 ? 'sparkles-outline' : 'arrow-forward'}
-                  size={17}
-                  color={theme.onPrimary}
-                />
-              </PrimaryButton>
-            </View>
+            <Animated.View style={[modalContentStyle, { flex: 1 }]}>
+              <View className="mt-6 flex-1">{renderCurrentStep()}</View>
+              {renderProgress()}
+            </Animated.View>
           )}
-        </View>
+
+          {/* Footer — uniquement des boutons icônes, aucun bouton texte pleine largeur */}
+          <View
+            className="border-t px-4 pt-3"
+            style={{ borderTopColor: theme.divider, paddingBottom: insets.bottom + 12, backgroundColor: theme.card }}
+          >
+            {showSummary ? (
+              <View className="flex-row items-center justify-between">
+                <View className="flex-row items-center gap-2.5">
+                  {/* Bouton Back masqué en mode édition (le header suffit) */}
+                  {!isEditMode && (
+                    <IconOnlyButton
+                      action="back"
+                      onPress={handleBack}
+                      border={theme.border}
+                      bg={theme.surface}
+                      color={theme.text}
+                    />
+                  )}
+
+                  <IconOnlyButton
+                    action="copy"
+                    onPress={handleCopy}
+                    border={theme.border}
+                    bg={theme.surface}
+                    color={theme.text}
+                  />
+
+                  <IconOnlyButton
+                    action="share"
+                    onPress={handleShare}
+                    border={theme.border}
+                    bg={theme.surface}
+                    color={theme.text}
+                  />
+                </View>
+
+                <IconOnlyButton
+                  action="save"
+                  onPress={handleSave}
+                  border={theme.primary}
+                  bg={theme.primarySoft}
+                  color={theme.primary}
+                  loading={loading}
+                  disabled={loading}
+                />
+              </View>
+            ) : (
+              <View className="flex-row items-center justify-between">
+                <IconOnlyButton
+                  action={stepIndex === 0 ? 'close' : 'back'}
+                  onPress={handleBack}
+                  border={theme.border}
+                  bg={theme.surface}
+                  color={theme.text}
+                />
+
+                <IconOnlyButton
+                  action={stepIndex === TOTAL_STEPS - 1 ? 'sparkles-outline' : 'arrow-forward'}
+                  onPress={handleNext}
+                  border={theme.primary}
+                  bg={theme.primarySoft}
+                  color={theme.primary}
+                  loading={loading && stepIndex === TOTAL_STEPS - 1}
+                  disabled={loading}
+                />
+              </View>
+            )}
+          </View>
+        </Animated.View>
       </View>
     </Modal>
   );

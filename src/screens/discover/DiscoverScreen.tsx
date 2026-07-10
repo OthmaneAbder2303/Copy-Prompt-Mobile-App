@@ -334,12 +334,10 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
           <View style={[styles.actionRow, { borderTopColor: theme.border }]}>
             <TouchableOpacity onPress={() => handleCopyPrompt(item)} style={styles.actionButton}>
               <IconSet action="copy" size={15} color={theme.text} />
-              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.copy')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <TouchableOpacity onPress={() => handleSavePrompt(item)} style={styles.actionButton}>
               <IconSet action="save" size={15} color={theme.text} />
-              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.save')}</Text>
             </TouchableOpacity>
             <View style={[styles.divider, { backgroundColor: theme.border }]} />
             <TouchableOpacity
@@ -351,7 +349,6 @@ export default function DiscoverScreen({ navigation }: { navigation: any }) {
               style={styles.actionButton}
             >
               <IconSet action="share" size={15} color={theme.text} />
-              <Text style={[styles.actionButtonText, { color: theme.text }]}>{t('common.share')}</Text>
             </TouchableOpacity>
           </View>
         </View>

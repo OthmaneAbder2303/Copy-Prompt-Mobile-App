@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 
 export type ActionIcon =
   | 'add'
+  | 'arrow-forward'
   | 'back'
   | 'close'
   | 'copy'
@@ -21,10 +22,12 @@ export type ActionIcon =
   | 'search'
   | 'share'
   | 'send'
-  | 'settings';
+  | 'settings'
+  | 'sparkles-outline';
 
 export const actionIcons: Record<ActionIcon, keyof typeof Ionicons.glyphMap> = {
   add: 'add-outline',
+  'arrow-forward': 'arrow-forward-outline',
   back: 'arrow-back',
   close: 'close',
   copy: 'copy-outline',
@@ -42,6 +45,7 @@ export const actionIcons: Record<ActionIcon, keyof typeof Ionicons.glyphMap> = {
   share: 'share-social-outline',
   send: 'send-outline',
   settings: 'settings-outline',
+  'sparkles-outline': 'sparkles-outline',
 };
 
 interface IconSetProps {
