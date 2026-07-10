@@ -180,9 +180,9 @@ export default function AuthPortalScreen() {
   const isBusy = loading || socialLoading !== null;
 
   return (
-    <View style={{ flex: 1, alignItems: 'center', marginVertical: 24 }}>
+    // <View style={{ flex: 1, alignItems: 'center', marginVertical: 24 }}>
 
-    <LinearGradient colors={theme.gradients.background} className="flex-1">
+    <LinearGradient colors={theme.gradients.background} style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
@@ -396,7 +396,7 @@ export default function AuthPortalScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
-    </View>
+    // </View>
   );
 }
 
