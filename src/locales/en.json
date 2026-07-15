@@ -49,7 +49,8 @@
     "registerButton": "Create account",
     "forgotPassword": "Forgot password?",
     "or": "or",
-    "platform": "Platform"
+    "platform": "Platform",
+    "carouselCta": "Sign in"
   },
   "categories": {
     "all": "All",
@@ -582,7 +583,53 @@
       { "title": "Allow overlay", "description": "Enable overlay permission so the AI can appear over your browser or app." },
       { "title": "Test it on your LLM", "description": "Open your favorite AI app - our optimization button will appear." },
       { "title": "Enhance your prompt!", "description": "Tap the widget. Your raw idea is transformed into a top-tier prompt in under a second." }
-    ]
+    ],
+    "saveProfileError": "Unable to save your profile right now.",
+    "identityTitle": "What should we call you?",
+    "identitySubtitle": "Your username and role appear on your public profile.",
+    "contextTitle": "Your context",
+    "contextSubtitle": "This helps us personalize your prompt suggestions.",
+    "presentationTitle": "Introduce yourself",
+    "presentationSubtitle": "Optional, but it helps the community get to know you.",
+    "toolsTitle": "Which AI tools do you use?",
+    "toolsSubtitle": "Select one or more.",
+    "usecasesTitle": "For which use cases?",
+    "usecasesSubtitle": "This helps us personalize your Discover feed.",
+    "usernamePlaceholder": "Username",
+    "jobTitlePlaceholder": "Your job title (e.g. Marketing Manager)",
+    "companyDescPlaceholder": "Briefly describe your activity (optional)",
+    "bioPlaceholder": "A short bio (optional)",
+    "locationPlaceholder": "City / country (optional)",
+    "websitePlaceholder": "Website (optional)",
+    "noToolsAvailable": "No tools available right now.",
+    "noUseCasesAvailable": "No use cases available right now.",
+    "carousel": {
+      "feed": {
+        "title": "A feed built around the best prompts",
+        "description": "Discover, like, and comment on prompts shared by the community, just like a social network."
+      },
+      "improve": {
+        "title": "Improve your prompts in one tap",
+        "description": "In the app or straight from the browser extension, rewrite and optimize any prompt."
+      },
+      "library": {
+        "title": "Your personal library",
+        "description": "Copy and save your favorite prompts to reuse them anytime."
+      },
+      "groups": {
+        "title": "Groups to share with",
+        "description": "Create or join groups to share your prompts with your team or friends."
+      },
+      "discover": {
+        "title": "Discover new use cases",
+        "description": "Explore prompts curated for you based on your interests and use cases."
+      },
+      "extension": {
+        "title": "Everywhere you write",
+        "description": "Install the browser extension to improve your prompts directly on ChatGPT, Claude, Gemini... without switching tabs."
+      }
+    }
+
   },
   "history": {
     "title": "History & Favorites",
@@ -658,6 +705,12 @@
     "followBack": "Follow Back",
     "unfollow": "Unfollow",
     "unfollowTitle": "Unfollow {{name}}?"
+  },
+  "founderIntro": {
+    "title": "Welcome to Copy & Prompt!",
+    "message": "No more rewriting prompts by hand on ChatGPT, Claude, or Gemini. Copy & Prompt turns a rough idea into a prompt that actually works in one tap - plus a community of creators to borrow ideas from when you're stuck.",
+    "signature": "- The Copy & Prompt team",
+    "cta": "Let's go!"
   }
 
 }

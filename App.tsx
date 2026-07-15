@@ -20,6 +20,7 @@ import { Animated } from 'react-native';
 
 // Screen imports (ensure these paths exist in the project)
 import OnboardingScreen from './src/screens/onboarding/OnboardingScreen';
+import FounderIntroScreen from './src/screens/onboarding/FounderIntroScreen';
 // import PromptEnhancerScreen from './src/screens/enhancer/PromptEnhancerScreen';
 // import LibraryScreen from './src/screens/library/LibraryScreen';
 // import CreateScreen from './src/screens/create/CreateScreen';
@@ -39,7 +40,11 @@ import AppLoadingScreen from './src/components/AppLoadingScreen';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
-const ONBOARDING_STORAGE_PREFIX = 'cp:onboarding-completed:v1';
+
+// Flow attendu : Splash (AppLoadingScreen) > Login (AuthPortal + carrousel stories)
+// > Onboarding (profil + activation extension) > Founder Intro (dernière étape) > MainTabs
+const ONBOARDING_STORAGE_PREFIX = 'cp:onboarding-completed:v2';
+const FOUNDER_INTRO_STORAGE_PREFIX = 'cp:founder-intro-seen:v1';
 
 /**
  * 1. Barre de navigation personnalisée avec Tailwind — version icônes seules
@@ -74,8 +79,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
           borderTopWidth: 1,
           borderTopColor: theme.border,
           paddingBottom: insets.bottom > 0 ? insets.bottom : 10,
-          // Barre plus basse : il n'y a plus de label, donc pas besoin
-          // de réserver la hauteur du texte en dessous de l'icône.
           height: Platform.OS === 'ios' ? (insets.bottom > 0 ? 44 + insets.bottom : 56) : 52,
           flexDirection: 'row',
           alignItems: 'center',
@@ -83,7 +86,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         }}
       >
         {state.routes.map((route: any, index: number) => {
-          // Compute focus by route name so hidden routes (e.g. Onboarding) don't shift indexes
           const focusedRouteName = state.routes[state.index]?.name;
           const isFocused = focusedRouteName === route.name;
           const config = navIcons[route.name] || { icon: 'square', iconOutline: 'square-outline' };
@@ -91,8 +93,6 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
           return (
             <TouchableOpacity
               key={route.key}
-              // flex-1 garantit que chaque bouton prend exactement
-              // la même largeur, peu importe le nombre d'onglets
               className="flex-1 items-center justify-center"
               style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
               activeOpacity={0.7}
@@ -135,11 +135,6 @@ function MainTabNavigator() {
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        // ── FIX : dit à react-navigation de ne PAS réserver de place pour la
-        // tab bar dans la mise en page des écrans. Sans ça, même avec notre
-        // CustomTabBar en absolute, le conteneur interne de bottom-tabs peut
-        // continuer à calculer un padding basé sur la hauteur mesurée de la
-        // barre, recréant le même vide.
         tabBarStyle: { position: 'absolute' },
       }}
       initialRouteName="Create"
@@ -154,94 +149,134 @@ function MainTabNavigator() {
 }
 
 /**
- * 3. Contrôleur de navigation
+ * Petit hook utilitaire : lit/écrit un flag booléen persistant par utilisateur.
+ * Utilisé pour "onboarding complété" et "message du fondateur vu".
  */
-function NavigationSwitch() {
-  const { user, loading } = useAuth();
-  const { theme } = useTheme();
-  const [onboardingChecked, setOnboardingChecked] = React.useState(false);
-  const [onboardingCompleted, setOnboardingCompleted] = React.useState(false);
-  const [checkedOnboardingKey, setCheckedOnboardingKey] = React.useState<string | null>(null);
-
-  const onboardingStorageKey = React.useMemo(() => {
-    if (!user) return null;
-    return `${ONBOARDING_STORAGE_PREFIX}:${user.id}`;
-  }, [user]);
+function usePersistedUserFlag(keyPrefix: string, userId: string | null | undefined, forceReset = false) {
+  const [checked, setChecked] = React.useState(false);
+  const [value, setValue] = React.useState(false);
+  const storageKey = React.useMemo(() => (userId ? `${keyPrefix}:${userId}` : null), [keyPrefix, userId]);
 
   React.useEffect(() => {
     let cancelled = false;
 
-    const checkOnboarding = async () => {
-      if (!user || !onboardingStorageKey) {
+    const run = async () => {
+      if (!userId || !storageKey) {
         if (!cancelled) {
-          setOnboardingCompleted(false);
-          setOnboardingChecked(true);
-          setCheckedOnboardingKey(null);
+          setValue(false);
+          setChecked(true);
         }
         return;
       }
-
-      setOnboardingChecked(false);
-      setCheckedOnboardingKey(null);
+      setChecked(false);
       try {
-        const stored = await AsyncStorage.getItem(onboardingStorageKey);
-        if (!cancelled) {
-          setOnboardingCompleted(stored === 'true');
-          setCheckedOnboardingKey(onboardingStorageKey);
+        // ⚠️ DEBUG : réinitialise le flag une seule fois au montage, puis laisse
+        // le flow normal reprendre la main (le bouton "passer" fonctionne ensuite).
+        if (forceReset) {
+          await AsyncStorage.setItem(storageKey, 'false');
+          if (!cancelled) setValue(false);
+        } else {
+          const stored = await AsyncStorage.getItem(storageKey);
+          if (!cancelled) setValue(stored === 'true');
         }
       } catch (err) {
-        console.error('Onboarding state read error:', err);
-        if (!cancelled) {
-          setOnboardingCompleted(false);
-          setCheckedOnboardingKey(onboardingStorageKey);
-        }
+        console.error(`Flag read error (${keyPrefix}):`, err);
+        if (!cancelled) setValue(false);
       } finally {
-        if (!cancelled) setOnboardingChecked(true);
+        if (!cancelled) setChecked(true);
       }
     };
 
-    checkOnboarding();
+    run();
     return () => {
       cancelled = true;
     };
-  }, [user, onboardingStorageKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, storageKey]); // forceReset volontairement exclu : ne doit s'appliquer qu'au montage
 
-  const completeOnboarding = React.useCallback(async () => {
-    if (!onboardingStorageKey) return;
-    try {
-      await AsyncStorage.setItem(onboardingStorageKey, 'true');
-    } catch (err) {
-      console.error('Onboarding state save error:', err);
-    } finally {
-      setCheckedOnboardingKey(onboardingStorageKey);
-      setOnboardingCompleted(true);
-    }
-  }, [onboardingStorageKey]);
+  const set = React.useCallback(
+    async (next: boolean) => {
+      if (!storageKey) return;
+      try {
+        await AsyncStorage.setItem(storageKey, next ? 'true' : 'false');
+      } catch (err) {
+        console.error(`Flag write error (${keyPrefix}):`, err);
+      } finally {
+        setValue(next);
+      }
+    },
+    [storageKey, keyPrefix]
+  );
 
-  const onboardingReadyForUser = !user || (onboardingChecked && checkedOnboardingKey === onboardingStorageKey);
+  return { checked, value, set };
+}
 
-  if (loading || !onboardingReadyForUser) {
+/**
+ * 3. Contrôleur de navigation
+ * Ordre du flow : Splash > Login (AuthPortal) > Onboarding > Founder Intro > Feature Tour > MainTabs
+ */
+// ⚠️ DEBUG UNIQUEMENT : réinitialise le flag stocké une seule fois au démarrage de l'app,
+// pour repartir sur l'onboarding à chaque reload. Une fois réinitialisé, le flow normal
+// reprend la main : le bouton "passer" fonctionne comme en prod pendant la session.
+// Mets à false (ou supprime) avant de livrer en prod.
+const FORCE_ONBOARDING_FOR_TESTING = true;
+// Idem pour le message du fondateur / feature tour, si tu veux le revoir aussi
+const FORCE_FOUNDER_INTRO_FOR_TESTING = true;
+
+function NavigationSwitch() {
+  const { user, loading } = useAuth();
+  const { theme } = useTheme();
+
+  const onboarding = usePersistedUserFlag(
+    ONBOARDING_STORAGE_PREFIX,
+    user?.id != null ? String(user.id) : undefined,
+    FORCE_ONBOARDING_FOR_TESTING
+  );
+  const founderIntro = usePersistedUserFlag(
+    FOUNDER_INTRO_STORAGE_PREFIX,
+    user?.id != null ? String(user.id) : undefined,
+    FORCE_FOUNDER_INTRO_FOR_TESTING
+  );
+
+  const onboardingCompleted = onboarding.value;
+  const founderIntroSeen = founderIntro.value;
+
+  const completeOnboarding = React.useCallback(() => onboarding.set(true), [onboarding]);
+  const completeFounderIntro = React.useCallback(() => founderIntro.set(true), [founderIntro]);
+
+
+  // Splash : tant que l'auth ou les flags persistés ne sont pas prêts pour l'utilisateur courant
+  const readyForUser = !user || (onboarding.checked && founderIntro.checked);
+
+  if (loading || !readyForUser) {
     return <AppLoadingScreen />;
   }
 
   return (
     <NavigationContainer theme={{ ...DefaultTheme, colors: { ...DefaultTheme.colors, background: theme.background, card: theme.card, text: theme.text, border: theme.border } }}>
       <Stack.Navigator id="RootStack" screenOptions={{ headerShown: false }}>
-        {user ? (
-          onboardingCompleted ? (
-            <>
-              <Stack.Screen name="MainTabs" component={MainTabNavigator} />
-              <Stack.Screen name="ReleaseNotes" component={ReleaseNotesScreen} />
-              <Stack.Screen name="PromptDetail" component={PromptDetailScreen} />
-              <Stack.Screen name="Analytics" component={AnalyticsScreen} />
-            </>
-          ) : (
-            <Stack.Screen name="Onboarding">
-              {(props) => <OnboardingScreen {...props} onComplete={completeOnboarding} />}
-            </Stack.Screen>
-          )
-        ) : (
+        {!user ? (
+          // ── Login (avec carrousel "stories" des fonctionnalités en overlay) ──
           <Stack.Screen name="AuthPortal" component={AuthPortalScreen} />
+        ) : !onboardingCompleted ? (
+          // ── Onboarding fusionné : profil (intérêts) + activation extension ──
+          <Stack.Screen name="Onboarding">
+            {(props) => (
+              <OnboardingScreen {...props} onComplete={completeOnboarding} user={user} />
+            )}
+          </Stack.Screen>
+        ) : !founderIntroSeen ? (
+          // ── Message de bienvenue du fondateur : dernière étape avant l'app ──
+          <Stack.Screen name="FounderIntro">
+            {(props) => <FounderIntroScreen {...props} onStartTour={completeFounderIntro} />}
+          </Stack.Screen>
+        ) : (
+          <>
+            <Stack.Screen name="MainTabs" component={MainTabNavigator} />
+            <Stack.Screen name="ReleaseNotes" component={ReleaseNotesScreen} />
+            <Stack.Screen name="PromptDetail" component={PromptDetailScreen} />
+            <Stack.Screen name="Analytics" component={AnalyticsScreen} />
+          </>
         )}
       </Stack.Navigator>
     </NavigationContainer>

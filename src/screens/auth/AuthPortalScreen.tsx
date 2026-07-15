@@ -22,6 +22,7 @@ import * as Google from 'expo-auth-session/providers/google';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Button } from '../../components/ui';
 import Logo from '../../components/brand/Logo';
+import StoryCarousel, { StorySlide } from '../../components/onboarding/StoryCarousel';
 import '../../../global.css';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -36,6 +37,67 @@ export default function AuthPortalScreen() {
   const { theme } = useTheme(); // Consommation du thème dynamique
   const insets = useSafeAreaInsets(); // Gestion dynamique des encoches et barres système
   const { t } = useTranslation();
+
+  // ── Carrousel "story" présenté au-dessus du formulaire ──────────────────────
+  // L'utilisateur peut le fermer à tout moment via le bouton flottant "Se connecter"
+  const [showCarousel, setShowCarousel] = useState(true);
+
+  const featureSlides: StorySlide[] = [
+    {
+      id: 'feed',
+      icon: 'home',
+      title: t('onboarding.carousel.feed.title', { defaultValue: 'Un fil dédié aux meilleurs prompts' }),
+      description: t('onboarding.carousel.feed.description', {
+        defaultValue: 'Découvrez, likez et commentez les prompts partagés par la communauté, comme sur un réseau social.',
+      }),
+      colors: ['#6D5DF6', '#9B8CFB'],
+    },
+    {
+      id: 'improve',
+      icon: 'sparkles',
+      title: t('onboarding.carousel.improve.title', { defaultValue: 'Améliorez vos prompts en un tap' }),
+      description: t('onboarding.carousel.improve.description', {
+        defaultValue: "Dans l'app ou directement depuis l'extension navigateur, réécrivez et optimisez n'importe quel prompt.",
+      }),
+      colors: ['#F6615D', '#FB8C8C'],
+    },
+    {
+      id: 'library',
+      icon: 'folder-open',
+      title: t('onboarding.carousel.library.title', { defaultValue: 'Votre bibliothèque personnelle' }),
+      description: t('onboarding.carousel.library.description', {
+        defaultValue: 'Copiez et sauvegardez vos prompts préférés pour les réutiliser à tout moment.',
+      }),
+      colors: ['#5DA9F6', '#8CC4FB'],
+    },
+    {
+      id: 'groups',
+      icon: 'people',
+      title: t('onboarding.carousel.groups.title', { defaultValue: 'Des groupes pour partager' }),
+      description: t('onboarding.carousel.groups.description', {
+        defaultValue: 'Créez ou rejoignez des groupes pour partager vos prompts avec votre équipe ou vos amis.',
+      }),
+      colors: ['#5DF6C7', '#8CFBDD'],
+    },
+    {
+      id: 'discover',
+      icon: 'repeat',
+      title: t('onboarding.carousel.discover.title', { defaultValue: 'Découvrez de nouveaux usages' }),
+      description: t('onboarding.carousel.discover.description', {
+        defaultValue: 'Explorez des prompts triés pour vous selon vos centres d’intérêt et vos usages.',
+      }),
+      colors: ['#F6C15D', '#FBDA8C'],
+    },
+    {
+      id: 'extension',
+      icon: 'extension-puzzle',
+      title: t('onboarding.carousel.extension.title', { defaultValue: 'Partout où vous écrivez' }),
+      description: t('onboarding.carousel.extension.description', {
+        defaultValue: "Installez l'extension navigateur pour améliorer vos prompts directement sur ChatGPT, Claude, Gemini... sans changer d'onglet.",
+      }),
+      colors: ['#8C6DF6', '#B8ABFB'],
+    },
+  ];
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -180,8 +242,6 @@ export default function AuthPortalScreen() {
   const isBusy = loading || socialLoading !== null;
 
   return (
-    // <View style={{ flex: 1, alignItems: 'center', marginVertical: 24 }}>
-
     <LinearGradient colors={theme.gradients.background} style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -395,8 +455,18 @@ export default function AuthPortalScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* ── Carrousel "story" en overlay plein écran ────────────────────────── */}
+      {/* Se ferme via son bouton flottant "Se connecter", qui révèle le formulaire ci-dessus */}
+      {showCarousel && (
+        <StoryCarousel
+          slides={featureSlides}
+          ctaLabel={t('auth.carouselCta', { defaultValue: 'Se connecter' })}
+          onCtaPress={() => setShowCarousel(false)}
+          onFinish={() => setShowCarousel(false)}
+        />
+      )}
     </LinearGradient>
-    // </View>
   );
 }
 

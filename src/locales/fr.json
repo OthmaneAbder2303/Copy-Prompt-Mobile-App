@@ -49,7 +49,9 @@
     "registerButton": "Créer un compte",
     "forgotPassword": "Mot de passe oublié ?",
     "or": "ou",
-    "platform": "Plateforme"
+    "platform": "Plateforme",
+    "carouselCta": "Se connecter"
+
   },
   "categories": {
     "all": "Tous",
@@ -582,7 +584,52 @@
       { "title": "Autoriser la superposition", "description": "Activez l'autorisation de superposition pour que l'IA puisse apparaître au-dessus de votre navigateur ou app." },
       { "title": "Tester sur votre LLM", "description": "Ouvrez votre app IA préférée - notre bouton d'optimisation apparaîtra." },
       { "title": "Optimiser votre prompt !", "description": "Touchez le widget. Votre idée brute est transformée en prompt haut niveau en moins d'une seconde." }
-    ]
+    ],
+    "saveProfileError": "Impossible d'enregistrer votre profil pour le moment.",
+    "identityTitle": "Comment vous appelle-t-on ?",
+    "identitySubtitle": "Votre nom d'utilisateur et votre rôle apparaissent sur votre profil public.",
+    "contextTitle": "Votre contexte",
+    "contextSubtitle": "Ça nous aide à personnaliser vos suggestions de prompts.",
+    "presentationTitle": "Présentez-vous",
+    "presentationSubtitle": "Optionnel, mais ça aide la communauté à mieux vous connaître.",
+    "toolsTitle": "Quels outils IA utilisez-vous ?",
+    "toolsSubtitle": "Sélectionnez-en un ou plusieurs.",
+    "usecasesTitle": "Pour quels usages ?",
+    "usecasesSubtitle": "Ça nous aide à personnaliser votre fil Discover.",
+    "usernamePlaceholder": "Nom d'utilisateur",
+    "jobTitlePlaceholder": "Votre métier (ex : Marketing Manager)",
+    "companyDescPlaceholder": "Décrivez brièvement votre activité (optionnel)",
+    "bioPlaceholder": "Une courte bio (optionnel)",
+    "locationPlaceholder": "Ville / pays (optionnel)",
+    "websitePlaceholder": "Site web (optionnel)",
+    "noToolsAvailable": "Aucun outil disponible pour le moment.",
+    "noUseCasesAvailable": "Aucun cas d'usage disponible pour le moment.",
+    "carousel": {
+      "feed": {
+        "title": "Un fil dédié aux meilleurs prompts",
+        "description": "Découvrez, likez et commentez les prompts partagés par la communauté, comme sur un réseau social."
+      },
+      "improve": {
+        "title": "Améliorez vos prompts en un tap",
+        "description": "Dans l'app ou directement depuis l'extension navigateur, réécrivez et optimisez n'importe quel prompt."
+      },
+      "library": {
+        "title": "Votre bibliothèque personnelle",
+        "description": "Copiez et sauvegardez vos prompts préférés pour les réutiliser à tout moment."
+      },
+      "groups": {
+        "title": "Des groupes pour partager",
+        "description": "Créez ou rejoignez des groupes pour partager vos prompts avec votre équipe ou vos amis."
+      },
+      "discover": {
+        "title": "Découvrez de nouveaux usages",
+        "description": "Explorez des prompts triés pour vous selon vos centres d'intérêt et vos usages."
+      },
+      "extension": {
+        "title": "Partout où vous écrivez",
+        "description": "Installez l'extension navigateur pour améliorer vos prompts directement sur ChatGPT, Claude, Gemini... sans changer d'onglet."
+      }
+    }
   },
   "history": {
     "title": "Historique & favoris",
@@ -658,6 +705,13 @@
     "followBack": "Suivre en retour",
     "unfollow": "Ne plus suivre",
     "unfollowTitle": "Ne plus suivre {{name}} ?"
+  },
+  "founderIntro": {
+    "title": "Bienvenue dans Copy & Prompt !",
+    "message": "Fini les prompts réécrits à la main sur ChatGPT, Claude ou Gemini. Copy & Prompt transforme une idée brute en prompt qui tient la route en un tap - et une communauté de créateurs pour piocher des idées quand vous séchez.",
+    "signature": "- L'équipe Copy & Prompt",
+    "cta": "C'est parti !"
   }
+
 
 }
